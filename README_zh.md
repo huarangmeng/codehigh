@@ -1,7 +1,7 @@
 # CodeHigh
 
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.3.0-blue.svg)](https://kotlinlang.org)
-[![Compose Multiplatform](https://img.shields.io/badge/Compose%20Multiplatform-1.10.0-brightgreen.svg)](https://www.jetbrains.com/lp/compose-multiplatform/)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-blue.svg)](https://kotlinlang.org)
+[![Compose Multiplatform](https://img.shields.io/badge/Compose%20Multiplatform-1.12.2-brightgreen.svg)](https://www.jetbrains.com/lp/compose-multiplatform/)
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.huarangmeng/codehighlight-render.svg?color=orange&label=Maven%20Central)](https://central.sonatype.com/search?q=io.github.huarangmeng%3Acodehighlight-render)
 [![Android API](https://img.shields.io/badge/Android%20API-23%2B-brightgreen.svg)](https://android-arsenal.com/api?level=24)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -87,18 +87,24 @@
 
 ## 📦 引入方式
 
+从 1.3.0 起，主线使用 Kotlin 2.4.21 和 Compose Multiplatform 1.12.2 构建，Android 使用方需要 compileSdk 37 或更高版本。
+
+暂时无法升级工具链的项目可以继续使用 **1.2.1**，该版本使用 Kotlin **2.3.20**、Compose Multiplatform **1.10.3** 和 Android compileSdk **36** 构建。将 `codehighlight-parser` 和 `codehighlight-render` 的依赖版本统一固定为 `1.2.1` 即可；旧版源码保留在 [`release-1.2.1`](https://github.com/huarangmeng/codehigh/tree/release-1.2.1) 分支。
+
 ### 添加依赖
 
 先在 `gradle/libs.versions.toml` 中声明版本和库：
 
 ```toml
 [versions]
-codehigh = "1.1.0"
+codehigh = "<version>"
 
 [libraries]
 codehigh-render = { module = "io.github.huarangmeng:codehighlight-render", version.ref = "codehigh" }
 codehigh-parser = { module = "io.github.huarangmeng:codehighlight-parser", version.ref = "codehigh" }
 ```
+
+将 `<version>` 替换为已发布版本，两个模块使用相同版本号。
 
 然后在模块的 `build.gradle.kts` 中引入：
 
@@ -113,8 +119,8 @@ dependencies {
 
 ```kotlin
 dependencies {
-    implementation("io.github.huarangmeng:codehighlight-render:1.1.0")
-    implementation("io.github.huarangmeng:codehighlight-parser:1.1.0")
+    implementation("io.github.huarangmeng:codehighlight-render:<version>")
+    implementation("io.github.huarangmeng:codehighlight-parser:<version>")
 }
 ```
 
