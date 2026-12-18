@@ -111,6 +111,42 @@ class CodeHighlightSessionTest {
     }
 
     @Test
+    fun should_reparseOnlyLocalWindow_when_editingSingleLineInLargeDocument() {
+        val code = (0 until 500).joinToString("\n") { "val value$it = $it + 1" }
+        val session = CodeHighlightSession(code, "kotlin")
+        val line = 250
+        val offset = 4 // inside "val value250 = 250 + 1"
+        val lineStart = session.snapshot.source.let { source ->
+            var start = 0
+            repeat(line) {
+                start = source.indexOf('\n', start) + 1
+            }
+            start
+        }
+        val change = TextChange(lineStart + offset, 0, "x")
+        val nextCode = change.applyTo(session.snapshot.source)
+        val snapshot = session.applyChange(nextCode, change)
+
+        assertTrue(
+            session.lastReparsedLineCount in 1..4,
+            "expected local reparse, got ${session.lastReparsedLineCount} lines",
+        )
+        assertEquals(fullSnapshot(nextCode, "kotlin"), snapshot.lines)
+    }
+
+    @Test
+    fun should_reportFullWindow_when_editChangesMultilineTokenState() {
+        val code = (0 until 100).joinToString("\n") { "val value$it = $it + 1" }
+        val session = CodeHighlightSession(code, "kotlin")
+        val change = TextChange(0, 0, "/*")
+        val nextCode = change.applyTo(code)
+        val snapshot = session.applyChange(nextCode, change)
+
+        assertTrue(session.lastReparsedLineCount >= 100, "expected broad reparse, got ${session.lastReparsedLineCount}")
+        assertEquals(fullSnapshot(nextCode, "kotlin"), snapshot.lines)
+    }
+
+    @Test
     fun should_backtrackToSafeStart_when_editingInsideMultilineHtmlTag() {
         val code = listOf(
             "<div",
