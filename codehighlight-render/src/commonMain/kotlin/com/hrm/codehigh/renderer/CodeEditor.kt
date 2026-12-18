@@ -415,8 +415,7 @@ fun CodeEditor(
                                     config.softWrap,
                                     baseTextStyle,
                                 ) {
-                                    detectTapGestures { position ->
-                                        focusRequester.requestFocus()
+                                    fun offsetAt(position: Offset): Int {
                                         val line = metrics.lineAtY(position.y)
                                         val document = state.document
                                         val lineStart = document.lineStart(line)
@@ -434,8 +433,18 @@ fun CodeEditor(
                                                 .roundToInt()
                                                 .coerceIn(0, lineLength)
                                         }
-                                        state.moveCaretTo(lineStart + localOffset.coerceIn(0, lineLength))
+                                        return lineStart + localOffset.coerceIn(0, lineLength)
                                     }
+                                    detectTapGestures(
+                                        onTap = { position ->
+                                            focusRequester.requestFocus()
+                                            state.moveCaretTo(offsetAt(position))
+                                        },
+                                        onDoubleTap = { position ->
+                                            focusRequester.requestFocus()
+                                            state.selectWordAt(offsetAt(position))
+                                        },
+                                    )
                                 },
                         ) {
                             val document = state.document
@@ -879,7 +888,7 @@ private fun handleEditorKeyEvent(
             true
         }
         Key.MoveHome -> {
-            state.moveCaretToLineStart(extend)
+            state.moveCaretToLineStartSmart(extend)
             true
         }
         Key.MoveEnd -> {

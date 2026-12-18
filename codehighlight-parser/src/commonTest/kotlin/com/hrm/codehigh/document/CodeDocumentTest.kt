@@ -1,5 +1,6 @@
 package com.hrm.codehigh.document
 
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -59,5 +60,50 @@ class CodeDocumentTest {
         assertFalse(TextChange(6, 0, "x").isValidFor(5))
         assertFalse(TextChange(4, 2, "x").isValidFor(5))
         assertFalse(TextChange(-1, 0, "x").isValidFor(5))
+    }
+
+    @Test
+    fun should_updateLineIndexIncrementally_when_applyingEdits() {
+        val original = CodeDocument("first\nsecond\nthird")
+        assertEquals(4, original.apply(TextChange(0, 0, "//\n")).lineCount)
+        assertEquals(4, original.apply(TextChange(2, 0, "\n")).lineCount)
+        assertEquals(2, original.apply(TextChange(5, 1, "")).lineCount)
+        assertEquals(4, original.apply(TextChange(5, 1, "\n\n")).lineCount)
+
+        val merged = original.apply(TextChange(5, 1, ""))
+        assertEquals("firstsecond\nthird", merged.text)
+        assertEquals(2, merged.lineCount)
+        assertEquals("firstsecond", merged.lineText(0))
+        assertEquals("third", merged.lineText(1))
+
+        val split = original.apply(TextChange(5, 0, "\n\n"))
+        assertEquals(5, split.lineCount)
+        assertEquals("first", split.lineText(0))
+        assertEquals("", split.lineText(1))
+        assertEquals("", split.lineText(2))
+        assertEquals("second", split.lineText(3))
+        assertEquals("third", split.lineText(4))
+    }
+
+    @Test
+    fun should_matchFreshDocument_when_randomEditsApplied() {
+        val insertions = listOf("", "a", "\n", "\n\n", "x\ny", "//\n", " ")
+        val random = Random(42)
+        var document = CodeDocument("line one\nline two\nline three\n\nlast")
+        repeat(200) {
+            val start = random.nextInt(document.text.length + 1)
+            val removed = random.nextInt(0, minOf(5, document.text.length - start) + 1)
+            val inserted = insertions[random.nextInt(insertions.size)]
+            val change = TextChange(start, removed, inserted)
+            document = document.apply(change)
+            val fresh = CodeDocument(document.text)
+            assertEquals(fresh.lineCount, document.lineCount, "lineCount mismatch: ${document.text.replace("\n", "\\n")}")
+            for (line in 0 until fresh.lineCount) {
+                assertEquals(fresh.lineStart(line), document.lineStart(line), "lineStart mismatch at $line")
+                assertEquals(fresh.lineEnd(line), document.lineEnd(line), "lineEnd mismatch at $line")
+            }
+            assertEquals(fresh.lineText(0), document.lineText(0))
+            assertEquals(fresh.lineText(fresh.lineCount - 1), document.lineText(document.lineCount - 1))
+        }
     }
 }

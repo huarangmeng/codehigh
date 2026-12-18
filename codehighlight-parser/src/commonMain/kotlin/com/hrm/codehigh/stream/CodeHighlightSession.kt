@@ -1,9 +1,11 @@
 package com.hrm.codehigh.stream
 
 import com.hrm.codehigh.ast.CodeToken
+import com.hrm.codehigh.document.CodeDocument
 import com.hrm.codehigh.document.TextChange
 import com.hrm.codehigh.document.computeLineStarts
 import com.hrm.codehigh.document.lineIndexForOffset
+import com.hrm.codehigh.document.updateLineStarts
 import com.hrm.codehigh.lexer.LanguageRegistry
 
 /**
@@ -111,18 +113,48 @@ class CodeHighlightSession(
      * invalid or inconsistent, the session safely falls back to a full tokenization of [newCode].
      */
     fun applyChange(newCode: String, change: TextChange): HighlightSnapshot {
-        val oldSnapshot = snapshot
-        val oldCode = oldSnapshot.source
-        val oldLines = oldSnapshot.lines
-        val oldStarts = lineStarts
-
+        val oldCode = snapshot.source
         if (!change.isValidFor(oldCode.length) ||
             newCode.length != oldCode.length - change.removedLength + change.insertedText.length
         ) {
             return reset(newCode)
         }
+        val newStarts = updateLineStarts(
+            oldStarts = lineStarts,
+            startOffset = change.startOffset,
+            removedLength = change.removedLength,
+            insertedText = change.insertedText,
+        )
+        return applyChangeInternal(newCode, change, newStarts)
+    }
 
-        val newStarts = computeLineStarts(newCode)
+    /**
+     * Applies [change] using an already updated [document] from [CodeDocument.apply].
+     *
+     * Passing the resulting document lets the session reuse its incrementally updated line index
+     * instead of scanning the full source again.
+     */
+    fun applyChange(document: CodeDocument, change: TextChange): HighlightSnapshot {
+        val newCode = document.text
+        val oldCode = snapshot.source
+        if (!change.isValidFor(oldCode.length) ||
+            newCode.length != oldCode.length - change.removedLength + change.insertedText.length
+        ) {
+            return reset(newCode)
+        }
+        return applyChangeInternal(newCode, change, document.lineStarts)
+    }
+
+    private fun applyChangeInternal(
+        newCode: String,
+        change: TextChange,
+        newStarts: IntArray,
+    ): HighlightSnapshot {
+        val oldSnapshot = snapshot
+        val oldCode = oldSnapshot.source
+        val oldLines = oldSnapshot.lines
+        val oldStarts = lineStarts
+
         val newLineCount = newStarts.size
         val delta = change.insertedText.length - change.removedLength
         val safeStart = change.startOffset

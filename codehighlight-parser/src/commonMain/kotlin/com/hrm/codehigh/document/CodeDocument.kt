@@ -56,11 +56,13 @@ data class LineColumn(
  * val position = updated.offsetToLineColumn(0)
  * ```
  */
-class CodeDocument(initialText: String = "") {
+class CodeDocument internal constructor(
     /** Full source text. */
-    val text: String = initialText
-
-    private val lineStarts: IntArray = computeLineStarts(initialText)
+    val text: String,
+    internal val lineStarts: IntArray,
+) {
+    /** Creates a document from [initialText]. */
+    constructor(initialText: String = "") : this(initialText, computeLineStarts(initialText))
 
     /** Number of logical lines. Always at least 1. */
     val lineCount: Int get() = lineStarts.size
@@ -99,7 +101,20 @@ class CodeDocument(initialText: String = "") {
     }
 
     /** Returns a new document with [change] applied. Invalid change ranges are clamped. */
-    fun apply(change: TextChange): CodeDocument = CodeDocument(change.applyTo(text))
+    fun apply(change: TextChange): CodeDocument {
+        val length = text.length
+        val start = change.startOffset.coerceIn(0, length)
+        val end = (start + change.removedLength.coerceAtLeast(0)).coerceAtMost(length)
+        val removed = end - start
+        if (removed == 0 && change.insertedText.isEmpty()) return this
+        val newText = buildString(length - removed + change.insertedText.length) {
+            append(text, 0, start)
+            append(change.insertedText)
+            append(text, end, length)
+        }
+        val newStarts = updateLineStarts(lineStarts, start, removed, change.insertedText)
+        return CodeDocument(newText, newStarts)
+    }
 
     override fun equals(other: Any?): Boolean = other is CodeDocument && other.text == text
 
@@ -119,6 +134,56 @@ internal fun computeLineStarts(text: String): IntArray {
         if (text[index] == '\n') starts[line++] = index + 1
     }
     return starts
+}
+
+/**
+ * Updates line start offsets after replacing [removedLength] characters at [startOffset] with
+ * [insertedText]. Work is proportional to the line count instead of the character count.
+ */
+internal fun updateLineStarts(
+    oldStarts: IntArray,
+    startOffset: Int,
+    removedLength: Int,
+    insertedText: String,
+): IntArray {
+    val oldEnd = startOffset + removedLength
+    val delta = insertedText.length - removedLength
+    var insertedNewlines = 0
+    for (index in insertedText.indices) {
+        if (insertedText[index] == '\n') insertedNewlines++
+    }
+    val buffer = IntArray(oldStarts.size + insertedNewlines)
+    var count = 0
+
+    for (start in oldStarts) {
+        if (start <= startOffset) {
+            buffer[count++] = start
+        } else {
+            break
+        }
+    }
+    for (index in insertedText.indices) {
+        if (insertedText[index] == '\n') {
+            val newStart = startOffset + index + 1
+            if (count == 0 || buffer[count - 1] != newStart) {
+                buffer[count++] = newStart
+            }
+        }
+    }
+    for (index in oldStarts.indices) {
+        val start = oldStarts[index]
+        if (start > oldEnd) {
+            val shifted = start + delta
+            if (count == 0 || buffer[count - 1] != shifted) {
+                buffer[count++] = shifted
+            }
+        }
+    }
+    if (count == 0) {
+        buffer[0] = 0
+        count = 1
+    }
+    return if (count == buffer.size) buffer else buffer.copyOf(count)
 }
 
 internal fun lineIndexForOffset(lineStarts: IntArray, offset: Int): Int {

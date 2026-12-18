@@ -138,6 +138,30 @@ class CodeEditorState(
         focusState = text.length
     }
 
+    /**
+     * Selects the word or character class run containing [offset]. Word characters are letters,
+     * digits and underscores; whitespace and punctuation form their own runs.
+     */
+    fun selectWordAt(offset: Int) {
+        val length = text.length
+        if (length == 0) {
+            setSelection(TextRange.Zero)
+            return
+        }
+        val clamped = offset.coerceIn(0, length)
+        val probe = if (clamped >= length) length - 1 else clamped
+        val category = characterCategory(text[probe])
+        var start = probe
+        while (start > 0 && characterCategory(text[start - 1]) == category) {
+            start--
+        }
+        var end = probe + 1
+        while (end < length && characterCategory(text[end]) == category) {
+            end++
+        }
+        setSelection(TextRange(start, end))
+    }
+
     /** Clears undo and redo history. */
     fun clearHistory() {
         undoStack.clear()
@@ -258,6 +282,24 @@ class CodeEditorState(
     fun moveCaretToLineStart(extendSelection: Boolean = false) {
         val line = document.offsetToLineColumn(focusState).line
         moveCaretTo(document.lineStart(line), extendSelection)
+    }
+
+    /**
+     * Smart Home movement: jumps to the first non-whitespace character of the line, or to the
+     * line start when the caret is already there.
+     */
+    fun moveCaretToLineStartSmart(extendSelection: Boolean = false) {
+        val line = document.offsetToLineColumn(focusState).line
+        val lineStart = document.lineStart(line)
+        val lineEnd = document.lineEnd(line)
+        var firstNonWhitespace = lineStart
+        while (firstNonWhitespace < lineEnd &&
+            (text[firstNonWhitespace] == ' ' || text[firstNonWhitespace] == '\t')
+        ) {
+            firstNonWhitespace++
+        }
+        val target = if (focusState == firstNonWhitespace) lineStart else firstNonWhitespace
+        moveCaretTo(target, extendSelection)
     }
 
     /** Moves the caret to the end of the current logical line. */
@@ -462,12 +504,13 @@ class CodeEditorState(
         if (change.removedLength == 0 && change.insertedText.isEmpty()) return
         val oldText = text
         val oldSelection = SelectionState(anchorState, focusState)
-        val newText = change.applyTo(oldText)
+        val newDocument = documentState.apply(change)
+        val newText = newDocument.text
         val removedText = oldText.substring(change.startOffset, change.startOffset + change.removedLength)
         val inverse = TextChange(change.startOffset, change.insertedText.length, removedText)
-        val newSnapshot = highlightSession.applyChange(newText, change)
+        val newSnapshot = highlightSession.applyChange(newDocument, change)
 
-        documentState = CodeDocument(newText)
+        documentState = newDocument
         snapshotState = newSnapshot
         anchorState = newAnchor.coerceIn(0, newText.length)
         focusState = newFocus.coerceIn(0, newText.length)
@@ -484,9 +527,10 @@ class CodeEditorState(
     }
 
     private fun applyExplicitChange(change: TextChange, selection: SelectionState) {
-        val newText = change.applyTo(text)
-        val newSnapshot = highlightSession.applyChange(newText, change)
-        documentState = CodeDocument(newText)
+        val newDocument = documentState.apply(change)
+        val newText = newDocument.text
+        val newSnapshot = highlightSession.applyChange(newDocument, change)
+        documentState = newDocument
         snapshotState = newSnapshot
         anchorState = selection.anchor.coerceIn(0, newText.length)
         focusState = selection.focus.coerceIn(0, newText.length)
@@ -703,6 +747,12 @@ class CodeEditorState(
         }
 
         private fun isWordChar(char: Char): Boolean = char.isLetterOrDigit() || char == '_'
+
+        private fun characterCategory(char: Char): Int = when {
+            char.isWhitespace() -> 0
+            char.isLetterOrDigit() || char == '_' -> 1
+            else -> 2
+        }
     }
 }
 

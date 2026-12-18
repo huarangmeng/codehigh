@@ -134,6 +134,35 @@ class CodeEditorStateTest {
     }
 
     @Test
+    fun should_toggleBetweenLineStartAndFirstNonWhitespace_when_smartHomeUsed() {
+        val state = CodeEditorState("    val value = 1", "kotlin")
+        state.moveCaretTo(10)
+        state.moveCaretToLineStartSmart()
+        assertEquals(4, state.cursorOffset)
+        state.moveCaretToLineStartSmart()
+        assertEquals(0, state.cursorOffset)
+        state.moveCaretToLineStartSmart(extendSelection = true)
+        assertEquals(TextRange(0, 4), state.selection)
+    }
+
+    @Test
+    fun should_selectWordOrClassRun_when_selectWordAtCalled() {
+        val state = CodeEditorState("val answer = 42", "kotlin")
+        state.selectWordAt(5)
+        assertEquals(TextRange(4, 10), state.selection)
+        state.selectWordAt(1)
+        assertEquals(TextRange(0, 3), state.selection)
+        state.selectWordAt(13)
+        assertEquals(TextRange(13, 15), state.selection)
+        state.selectWordAt(state.text.length)
+        assertEquals(TextRange(13, 15), state.selection)
+
+        val empty = CodeEditorState("", "kotlin")
+        empty.selectWordAt(0)
+        assertEquals(TextRange.Zero, empty.selection)
+    }
+
+    @Test
     fun should_blockEdits_when_readOnly() {
         val state = CodeEditorState(
             initialCode = "val a = 1",
