@@ -13,10 +13,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,6 +39,7 @@ internal fun EditorCategory() {
         initialCode = SampleCode.KOTLIN,
         language = "kotlin",
     )
+    var searchQuery by remember { mutableStateOf("") }
     val cursor = state.document.offsetToLineColumn(state.cursorOffset.coerceIn(0, state.text.length))
 
     LazyColumn(
@@ -83,6 +89,39 @@ internal fun EditorCategory() {
                         "光标: 第 ${cursor.line + 1} 行, 第 ${cursor.column + 1} 列 · 共 ${state.lineCount} 行",
                         style = MaterialTheme.typography.labelMedium,
                     )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = {
+                                searchQuery = it
+                                state.setSearch(it)
+                            },
+                            label = { Text("搜索") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = { state.previousSearchMatch() },
+                            enabled = state.searchMatches.isNotEmpty(),
+                        ) { Text("上一个") }
+                        TextButton(
+                            onClick = { state.nextSearchMatch() },
+                            enabled = state.searchMatches.isNotEmpty(),
+                        ) { Text("下一个") }
+                    }
+                    if (searchQuery.isNotEmpty()) {
+                        Text(
+                            if (state.searchMatches.isEmpty()) {
+                                "没有匹配"
+                            } else {
+                                "匹配 ${state.searchMatches.size} 个 · 当前第 ${state.activeSearchMatchIndex + 1} 个"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
                 }
             }
         }

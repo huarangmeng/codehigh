@@ -185,4 +185,110 @@ class CodeEditorStateTest {
         assertEquals("ab", state.text)
         assertEquals(1, state.cursorOffset)
     }
+
+    @Test
+    fun should_findAndNavigateSearchMatches_when_searchRequested() {
+        val state = CodeEditorState("abc abc\nABC", "kotlin")
+        state.setSearch("abc")
+        assertEquals(3, state.searchMatches.size)
+        assertEquals(TextRange(0, 3), state.activeSearchMatch)
+        assertEquals(0, state.activeSearchMatchIndex)
+
+        state.nextSearchMatch()
+        assertEquals(TextRange(4, 7), state.selection)
+        assertEquals(1, state.activeSearchMatchIndex)
+
+        state.nextSearchMatch()
+        assertEquals(TextRange(8, 11), state.selection)
+
+        state.nextSearchMatch()
+        assertEquals(TextRange(0, 3), state.selection)
+
+        state.previousSearchMatch()
+        assertEquals(TextRange(8, 11), state.selection)
+
+        state.clearSearch()
+        assertTrue(state.searchMatches.isEmpty())
+        assertEquals(-1, state.activeSearchMatchIndex)
+        assertEquals("", state.searchQuery)
+    }
+
+    @Test
+    fun should_honorSearchOptions_when_computingMatches() {
+        val state = CodeEditorState("a ab a", "kotlin")
+        state.setSearch("a", CodeSearchOptions(wholeWord = true))
+        assertEquals(listOf(TextRange(0, 1), TextRange(5, 6)), state.searchMatches)
+
+        state.setSearch("A", CodeSearchOptions(caseSensitive = true))
+        assertTrue(state.searchMatches.isEmpty())
+
+        state.setSearch("a", CodeSearchOptions(caseSensitive = true))
+        assertEquals(3, state.searchMatches.size)
+    }
+
+    @Test
+    fun should_refreshSearchMatches_when_textEdited() {
+        val state = CodeEditorState("one two one", "kotlin")
+        state.setSearch("one")
+        assertEquals(listOf(TextRange(0, 3), TextRange(8, 11)), state.searchMatches)
+        state.moveCaretTo(0)
+        state.insertTypedText("x")
+        assertEquals("xone two one", state.text)
+        assertEquals(listOf(TextRange(1, 4), TextRange(9, 12)), state.searchMatches)
+        assertEquals(0, state.activeSearchMatchIndex)
+    }
+
+    @Test
+    fun should_remapDecorations_when_documentChanges() {
+        val state = CodeEditorState("abcdef", "kotlin")
+        state.setDecorations(
+            listOf(CodeDecoration(TextRange(2, 4), CodeDecorationKind.DIAGNOSTIC_ERROR))
+        )
+        state.moveCaretTo(0)
+        state.insertTypedText("X")
+        assertEquals(listOf(TextRange(3, 5)), state.decorations.map { it.range })
+
+        state.moveCaretTo(4)
+        state.deleteBackward()
+        assertEquals("Xabdef", state.text)
+        assertEquals(listOf(TextRange(3, 4)), state.decorations.map { it.range })
+
+        state.selectAll()
+        state.deleteBackward()
+        assertEquals("", state.text)
+        assertTrue(state.decorations.isEmpty())
+    }
+
+    @Test
+    fun should_sortAndDropInvalidDecorations_when_setDecorationsCalled() {
+        val state = CodeEditorState("abcdef", "kotlin")
+        state.setDecorations(
+            listOf(
+                CodeDecoration(TextRange(4, 6), CodeDecorationKind.MARKER),
+                CodeDecoration(TextRange(0, 2), CodeDecorationKind.DIAGNOSTIC_WARNING),
+                CodeDecoration(TextRange(3, 3), CodeDecorationKind.MARKER),
+                CodeDecoration(TextRange(8, 12), CodeDecorationKind.MARKER),
+            )
+        )
+        assertEquals(
+            listOf(TextRange(0, 2), TextRange(4, 6)),
+            state.decorations.map { it.range },
+        )
+        assertEquals(
+            listOf(CodeDecorationKind.DIAGNOSTIC_WARNING, CodeDecorationKind.MARKER),
+            state.decorations.map { it.kind },
+        )
+    }
+
+    @Test
+    fun should_clearDecorationsAndSearch_when_setTextCalled() {
+        val state = CodeEditorState("abc abc", "kotlin")
+        state.setSearch("abc")
+        state.setDecorations(listOf(CodeDecoration(TextRange(0, 3))))
+        state.setText("new text")
+        assertEquals("", state.searchQuery)
+        assertTrue(state.searchMatches.isEmpty())
+        assertTrue(state.decorations.isEmpty())
+        assertEquals(-1, state.activeSearchMatchIndex)
+    }
 }

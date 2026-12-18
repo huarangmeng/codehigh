@@ -14,6 +14,7 @@ import androidx.compose.runtime.Immutable
  * @param autoIndent Inherit the current line indentation on newline and indent after opening brackets.
  * @param autoCloseBrackets Insert matching closing brackets and skip over existing closing brackets.
  * @param startLine First displayed line number.
+ * @param highlightedLines One-based document line indices to highlight.
  */
 @Immutable
 data class CodeEditorConfig(
@@ -25,4 +26,5 @@ data class CodeEditorConfig(
     val autoIndent: Boolean = true,
     val autoCloseBrackets: Boolean = true,
     val startLine: Int = 1,
+    val highlightedLines: Set<Int> = emptySet(),
 )

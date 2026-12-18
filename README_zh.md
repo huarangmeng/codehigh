@@ -243,6 +243,8 @@ fun EditableCode() {
 
     // state.config = state.config.copy(softWrap = true, showLineNumbers = true, readOnly = false)
     // state.undo(); state.redo(); state.setSelection(TextRange(0, 4))
+    // state.setSearch("fun"); state.nextSearchMatch()
+    // state.setDecorations(listOf(CodeDecoration(TextRange(0, 3), CodeDecorationKind.DIAGNOSTIC_WARNING)))
 }
 ```
 

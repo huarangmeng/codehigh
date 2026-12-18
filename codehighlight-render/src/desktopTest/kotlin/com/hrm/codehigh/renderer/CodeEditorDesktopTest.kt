@@ -96,6 +96,34 @@ class CodeEditorDesktopTest {
     }
 
     @Test
+    fun should_renderSearchAndDecorationHighlights_when_configured() = runSkikoComposeUiTest(
+        size = Size(512f, 256f),
+    ) {
+        val state = CodeEditorState(
+            initialCode = "val first = 1\nval second = 2\nval third = 3",
+            language = "kotlin",
+        )
+        state.setSearch("second")
+        state.setDecorations(
+            listOf(CodeDecoration(androidx.compose.ui.text.TextRange(0, 3), CodeDecorationKind.DIAGNOSTIC_ERROR))
+        )
+        setContent {
+            CodeEditor(
+                state = state,
+                modifier = Modifier.fillMaxSize().testTag("editor"),
+            )
+        }
+        waitForIdle()
+        onNodeWithTag("editor").assertIsDisplayed()
+        onNodeWithTag("editor").captureToImage()
+
+        state.selectSearchMatch(0)
+        waitForIdle()
+        val start = state.text.indexOf("second")
+        assertEquals(androidx.compose.ui.text.TextRange(start, start + 6), state.selection)
+    }
+
+    @Test
     fun should_insertTextAndHandleEditorKeys_when_inputProxyFocused() = runSkikoComposeUiTest(
         size = Size(512f, 256f),
     ) {

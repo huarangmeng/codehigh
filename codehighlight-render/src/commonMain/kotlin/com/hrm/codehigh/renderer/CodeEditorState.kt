@@ -41,6 +41,12 @@ class CodeEditorState(
 
     private val undoStack = mutableStateListOf<HistoryEntry>()
     private val redoStack = mutableStateListOf<HistoryEntry>()
+    private val decorationState = mutableStateListOf<CodeDecoration>()
+
+    private var searchQueryState by mutableStateOf("")
+    private var searchOptionsState by mutableStateOf(CodeSearchOptions())
+    private var searchMatchesState by mutableStateOf(emptyList<TextRange>())
+    private var activeSearchMatchIndexState by mutableStateOf(-1)
 
     /** Mutable editor configuration. Updating it recomposes [CodeEditor]. */
     var config by mutableStateOf(initialConfig)
@@ -79,7 +85,26 @@ class CodeEditorState(
     /** Whether [redo] can reapply a reverted edit. */
     val canRedo: Boolean get() = redoStack.isNotEmpty()
 
-    /** Replaces the whole document and clears history. */
+    /** Host-provided range decorations, sorted by range start. */
+    val decorations: List<CodeDecoration> get() = decorationState
+
+    /** Current search query, or an empty string when search is inactive. */
+    val searchQuery: String get() = searchQueryState
+
+    /** Current search options. */
+    val searchOptions: CodeSearchOptions get() = searchOptionsState
+
+    /** Sorted non-overlapping search matches for [text]. */
+    val searchMatches: List<TextRange> get() = searchMatchesState
+
+    /** Index of the active search match, or -1 when there are no matches. */
+    val activeSearchMatchIndex: Int get() = activeSearchMatchIndexState
+
+    /** Active search match range, or null when there are no matches. */
+    val activeSearchMatch: TextRange?
+        get() = searchMatchesState.getOrNull(activeSearchMatchIndexState)
+
+    /** Replaces the whole document and clears history, decorations and search state. */
     fun setText(newText: String) {
         if (newText == text) return
         documentState = CodeDocument(newText)
@@ -88,6 +113,8 @@ class CodeEditorState(
         focusState = 0
         undoStack.clear()
         redoStack.clear()
+        decorationState.clear()
+        clearSearch()
     }
 
     /** Switches highlighting language and re-tokenizes from scratch. */
@@ -115,6 +142,87 @@ class CodeEditorState(
     fun clearHistory() {
         undoStack.clear()
         redoStack.clear()
+    }
+
+    /** Replaces all range decorations. Out-of-range and empty decorations are dropped. */
+    fun setDecorations(decorations: List<CodeDecoration>) {
+        val normalized = decorations
+            .mapNotNull { normalizeDecoration(it) }
+            .sortedBy { it.range.min }
+        decorationState.clear()
+        decorationState.addAll(normalized)
+    }
+
+    /** Adds a range decoration and keeps decorations sorted. */
+    fun addDecoration(decoration: CodeDecoration) {
+        val normalized = normalizeDecoration(decoration) ?: return
+        val updated = decorationState + normalized
+        decorationState.clear()
+        decorationState.addAll(updated.sortedBy { it.range.min })
+    }
+
+    /** Removes an existing decoration. */
+    fun removeDecoration(decoration: CodeDecoration) {
+        decorationState.remove(decoration)
+    }
+
+    /** Removes every range decoration. */
+    fun clearDecorations() {
+        decorationState.clear()
+    }
+
+    /**
+     * Updates search highlights for [query] using [options].
+     *
+     * This updates [searchMatches] and activates the first match without changing the selection.
+     * Use [nextSearchMatch], [previousSearchMatch] or [selectSearchMatch] to jump to a match.
+     */
+    fun setSearch(query: String, options: CodeSearchOptions = searchOptionsState) {
+        searchQueryState = query
+        searchOptionsState = options
+        refreshSearch(resetActive = true)
+    }
+
+    /** Clears search query and highlights. */
+    fun clearSearch() {
+        searchQueryState = ""
+        searchMatchesState = emptyList()
+        activeSearchMatchIndexState = -1
+    }
+
+    /** Activates and selects the next search match, optionally wrapping at the end. */
+    fun nextSearchMatch(wrap: Boolean = true) {
+        val matches = searchMatchesState
+        if (matches.isEmpty()) return
+        val next = activeSearchMatchIndexState + 1
+        val resolved = if (next >= matches.size) {
+            if (wrap) 0 else return
+        } else {
+            next.coerceAtLeast(0)
+        }
+        activeSearchMatchIndexState = resolved
+        setSelection(matches[resolved])
+    }
+
+    /** Activates and selects the previous search match, optionally wrapping at the start. */
+    fun previousSearchMatch(wrap: Boolean = true) {
+        val matches = searchMatchesState
+        if (matches.isEmpty()) return
+        val previous = activeSearchMatchIndexState - 1
+        val resolved = if (previous < 0) {
+            if (wrap) matches.lastIndex else return
+        } else {
+            previous
+        }
+        activeSearchMatchIndexState = resolved
+        setSelection(matches[resolved])
+    }
+
+    /** Activates and selects the search match at [index]. */
+    fun selectSearchMatch(index: Int) {
+        val match = searchMatchesState.getOrNull(index) ?: return
+        activeSearchMatchIndexState = index
+        setSelection(match)
     }
 
     /** Moves the caret or extends the selection to [offset]. */
@@ -363,6 +471,8 @@ class CodeEditorState(
         snapshotState = newSnapshot
         anchorState = newAnchor.coerceIn(0, newText.length)
         focusState = newFocus.coerceIn(0, newText.length)
+        remapDecorationsAfterChange(change, newText.length)
+        refreshSearchAfterChange()
 
         val entry = HistoryEntry(
             forward = change,
@@ -380,6 +490,8 @@ class CodeEditorState(
         snapshotState = newSnapshot
         anchorState = selection.anchor.coerceIn(0, newText.length)
         focusState = selection.focus.coerceIn(0, newText.length)
+        remapDecorationsAfterChange(change, newText.length)
+        refreshSearchAfterChange()
     }
 
     private fun recordHistory(entry: HistoryEntry, mergeTyping: Boolean) {
@@ -447,6 +559,60 @@ class CodeEditorState(
         )
     }
 
+    private fun normalizeDecoration(decoration: CodeDecoration): CodeDecoration? {
+        val length = text.length
+        val start = decoration.range.min.coerceIn(0, length)
+        val end = decoration.range.max.coerceIn(0, length)
+        if (start >= end) return null
+        return decoration.copy(range = TextRange(start, end))
+    }
+
+    private fun remapDecorationsAfterChange(change: TextChange, newTextLength: Int) {
+        if (decorationState.isEmpty()) return
+        val changeStart = change.startOffset
+        val changeEnd = changeStart + change.removedLength
+        val delta = change.insertedText.length - change.removedLength
+        val updated = ArrayList<CodeDecoration>(decorationState.size)
+        for (decoration in decorationState) {
+            val start = decoration.range.min
+            val end = decoration.range.max
+            val mappedStart = when {
+                start <= changeStart -> start
+                start >= changeEnd -> start + delta
+                else -> changeStart
+            }
+            val mappedEnd = when {
+                end <= changeStart -> end
+                end >= changeEnd -> end + delta
+                else -> changeStart + change.insertedText.length
+            }
+            val safeStart = mappedStart.coerceIn(0, newTextLength)
+            val safeEnd = mappedEnd.coerceIn(safeStart, newTextLength)
+            if (safeEnd > safeStart) {
+                updated.add(decoration.copy(range = TextRange(safeStart, safeEnd)))
+            }
+        }
+        updated.sortBy { it.range.min }
+        decorationState.clear()
+        decorationState.addAll(updated)
+    }
+
+    private fun refreshSearchAfterChange() {
+        if (searchQueryState.isEmpty()) return
+        refreshSearch(resetActive = false)
+    }
+
+    private fun refreshSearch(resetActive: Boolean) {
+        val matches = computeSearchMatches(text, searchQueryState, searchOptionsState)
+        searchMatchesState = matches
+        activeSearchMatchIndexState = when {
+            matches.isEmpty() -> -1
+            resetActive -> 0
+            activeSearchMatchIndexState in matches.indices -> activeSearchMatchIndexState
+            else -> matches.lastIndex
+        }
+    }
+
     private fun indentUnit(): String {
         return if (config.useTabs) "\t" else " ".repeat(config.indentSize.coerceAtLeast(1))
     }
@@ -505,6 +671,38 @@ class CodeEditorState(
             }
             return (offset + 1).coerceAtMost(text.length)
         }
+
+        private fun computeSearchMatches(
+            source: String,
+            query: String,
+            options: CodeSearchOptions,
+        ): List<TextRange> {
+            if (query.isEmpty() || query.length > source.length) return emptyList()
+            val matches = ArrayList<TextRange>()
+            var cursor = 0
+            while (cursor <= source.length - query.length) {
+                val found = source.indexOf(query, cursor, ignoreCase = !options.caseSensitive)
+                if (found < 0) break
+                val end = found + query.length
+                val wholeWordOk = !options.wholeWord ||
+                    isWordStartBoundary(source, found) && isWordEndBoundary(source, end)
+                if (wholeWordOk) {
+                    matches.add(TextRange(found, end))
+                }
+                cursor = found + query.length.coerceAtLeast(1)
+            }
+            return matches
+        }
+
+        private fun isWordStartBoundary(text: String, index: Int): Boolean {
+            return index <= 0 || !isWordChar(text[index - 1])
+        }
+
+        private fun isWordEndBoundary(text: String, index: Int): Boolean {
+            return index >= text.length || !isWordChar(text[index])
+        }
+
+        private fun isWordChar(char: Char): Boolean = char.isLetterOrDigit() || char == '_'
     }
 }
 
