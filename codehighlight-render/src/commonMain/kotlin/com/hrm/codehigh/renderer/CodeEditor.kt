@@ -269,6 +269,16 @@ fun CodeEditor(
         val lineNumberStyle = remember(baseTextStyle, colors.lineNumber) {
             baseTextStyle.copy(color = colors.lineNumber, textAlign = TextAlign.End)
         }
+        val lineLayoutCache = remember(
+            colors.syntax,
+            baseTextStyle,
+            config.softWrap,
+            wrapWidthPx,
+            lineNumberStyle,
+            textMeasurer,
+        ) {
+            EditorLineLayoutCache()
+        }
 
         val visibleData = remember(
             metrics,
@@ -282,6 +292,7 @@ fun CodeEditor(
             wrapWidthPx,
             lineNumberStyle,
             textMeasurer,
+            lineLayoutCache,
         ) {
             measureVisibleLines(
                 range = visibleRange,
@@ -296,6 +307,7 @@ fun CodeEditor(
                 showLineNumbers = config.showLineNumbers,
                 startLine = config.startLine,
                 lineNumberStyle = lineNumberStyle,
+                layoutCache = lineLayoutCache,
             )
         }
 
@@ -617,9 +629,11 @@ private fun measureVisibleLines(
     showLineNumbers: Boolean,
     startLine: Int,
     lineNumberStyle: TextStyle,
+    layoutCache: EditorLineLayoutCache,
 ): VisibleEditorLines {
     val layouts = LinkedHashMap<Int, TextLayoutResult>()
     val lineNumbers = LinkedHashMap<Int, TextLayoutResult>()
+    val heightUpdates = ArrayList<Pair<Int, Float>>(range.count())
     val constraints = if (softWrap) {
         Constraints(maxWidth = wrapWidthPx.roundToInt().coerceAtLeast(1))
     } else {
@@ -627,29 +641,40 @@ private fun measureVisibleLines(
     }
     for (line in range) {
         val lineText = document.lineText(line)
-        val annotated = buildEditorLineAnnotatedString(
-            lineText = lineText,
-            highlight = snapshotLines.getOrNull(line),
-            colors = colors,
-        )
-        val layout = textMeasurer.measure(
-            text = annotated,
-            style = baseTextStyle,
-            softWrap = softWrap,
-            constraints = constraints,
-            skipCache = false,
-        )
-        layouts[line] = layout
-        metrics.updateLineHeight(line, max(layout.size.height.toFloat(), metrics.baseLineHeightPx))
-        if (showLineNumbers) {
-            lineNumbers[line] = textMeasurer.measure(
-                text = (startLine + line).toString(),
-                style = lineNumberStyle,
-                softWrap = false,
+        val highlight = snapshotLines.getOrNull(line)
+        val layout = layoutCache.getLine(lineText, highlight) ?: run {
+            val annotated = buildEditorLineAnnotatedString(
+                lineText = lineText,
+                highlight = highlight,
+                colors = colors,
+            )
+            val measured = textMeasurer.measure(
+                text = annotated,
+                style = baseTextStyle,
+                softWrap = softWrap,
+                constraints = constraints,
                 skipCache = false,
             )
+            layoutCache.putLine(lineText, highlight, measured)
+            measured
+        }
+        layouts[line] = layout
+        heightUpdates.add(line to max(layout.size.height.toFloat(), metrics.baseLineHeightPx))
+        if (showLineNumbers) {
+            val label = (startLine + line).toString()
+            lineNumbers[line] = layoutCache.getLineNumber(label) ?: run {
+                val measured = textMeasurer.measure(
+                    text = label,
+                    style = lineNumberStyle,
+                    softWrap = false,
+                    skipCache = false,
+                )
+                layoutCache.putLineNumber(label, measured)
+                measured
+            }
         }
     }
+    metrics.updateLineHeights(heightUpdates)
     return VisibleEditorLines(layouts = layouts, lineNumberLayouts = lineNumbers)
 }
 

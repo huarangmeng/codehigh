@@ -53,6 +53,23 @@ internal class EditorLayoutMetrics(
         }
     }
 
+    /** Applies a batch of measured heights and recomputes prefix sums only once. */
+    fun updateLineHeights(updates: List<Pair<Int, Float>>) {
+        if (updates.isEmpty()) return
+        var firstChanged = lineCount
+        for ((line, height) in updates) {
+            if (line !in 0 until lineCount) continue
+            val safeHeight = height.coerceAtLeast(1f)
+            if (abs(heights[line] - safeHeight) < 0.5f) continue
+            heights[line] = safeHeight
+            if (line < firstChanged) firstChanged = line
+        }
+        if (firstChanged == lineCount) return
+        for (index in firstChanged until lineCount) {
+            prefix[index + 1] = prefix[index] + heights[index]
+        }
+    }
+
     fun lineAtY(y: Float): Int {
         val target = y.coerceAtLeast(0f)
         var low = 0

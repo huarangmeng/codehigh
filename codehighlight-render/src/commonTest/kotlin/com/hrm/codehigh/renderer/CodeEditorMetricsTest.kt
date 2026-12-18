@@ -62,4 +62,22 @@ class CodeEditorMetricsTest {
         assertEquals(50f, metrics.totalHeightPx)
         assertTrue(metrics.visibleLineRange(0f, 50f, 0) == 0..0)
     }
+
+    @Test
+    fun should_applyBatchHeightsAndRebuildPrefixes_when_multipleLinesMeasured() {
+        val metrics = EditorLayoutMetrics(
+            document = CodeDocument("a\nb\nc"),
+            softWrap = false,
+            wrapWidthPx = 200f,
+            baseLineHeightPx = 10f,
+            charWidthPx = 8f,
+            topPaddingPx = 2f,
+            bottomPaddingPx = 4f,
+        )
+        metrics.updateLineHeights(listOf(0 to 30f, 2 to 20f))
+        assertEquals(2f, metrics.lineTop(0))
+        assertEquals(32f, metrics.lineTop(1))
+        assertEquals(42f, metrics.lineTop(2))
+        assertEquals(66f, metrics.totalHeightPx)
+    }
 }
