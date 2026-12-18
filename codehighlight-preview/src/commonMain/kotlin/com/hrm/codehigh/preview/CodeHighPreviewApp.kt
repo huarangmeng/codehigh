@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.hrm.codehigh.preview.category.EditorCategory
 import com.hrm.codehigh.preview.category.InteractionCategory
 import com.hrm.codehigh.preview.category.LanguageCategory
 import com.hrm.codehigh.preview.category.StreamingCategory
@@ -23,7 +24,7 @@ import com.hrm.codehigh.preview.category.ThemeCategory
 /**
  * 预览应用根组件，上下布局。
  * 上方：对应分类下的预览条目列表
- * 下方：4 个分类 Tab（语言高亮 / 主题对比 / 流式演示 / 交互功能）
+ * 下方：5 个分类 Tab（语言高亮 / 主题对比 / 流式演示 / 交互功能 / 编辑器）
  */
 @Composable
 fun CodeHighPreviewApp() {
@@ -36,6 +37,7 @@ fun CodeHighPreviewApp() {
                 PreviewCategory.THEME -> ThemeCategory()
                 PreviewCategory.STREAMING -> StreamingCategory()
                 PreviewCategory.INTERACTION -> InteractionCategory()
+                PreviewCategory.EDITOR -> EditorCategory()
             }
         }
 
@@ -56,5 +58,6 @@ internal enum class PreviewCategory(val label: String, val icon: String) {
     LANGUAGE("语言高亮", "🔤"),
     THEME("主题对比", "🎨"),
     STREAMING("流式演示", "⚡"),
-    INTERACTION("交互功能", "🖱️")
+    INTERACTION("交互功能", "🖱️"),
+    EDITOR("编辑器", "✏️")
 }

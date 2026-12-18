@@ -1,0 +1,679 @@
+package com.hrm.codehigh.renderer
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import com.hrm.codehigh.ast.TokenType
+import com.hrm.codehigh.stream.LineHighlight
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * Self-rendered code editor with viewport line layout, syntax highlighting, line numbers,
+ * soft wrap and a transparent input proxy for IME, selection and clipboard integration.
+ *
+ * The editor must be given a bounded size by the caller (for example via `Modifier.height(...)`
+ * or `Modifier.fillMaxSize()`). It only lays out and paints lines intersecting the viewport.
+ *
+ * ```kotlin
+ * val state = rememberCodeEditorState(
+ *     initialCode = "fun main() {}",
+ *     language = "kotlin",
+ * )
+ * CodeEditor(
+ *     state = state,
+ *     modifier = Modifier.fillMaxWidth().height(240.dp),
+ * )
+ * ```
+ *
+ * @param state editor state and edit commands.
+ * @param modifier size and layout modifier; the editor needs a bounded width and height.
+ * @param colors editor overlay and syntax colors.
+ * @param typography typography shared with [CodeBlock].
+ * @param layout geometry shared with [CodeBlock].
+ * @param autoFocus requests input focus when the editor enters composition.
+ * @param onCodeChange called after the source text changes.
+ * @param onSelectionChange called after the selection changes.
+ */
+@Composable
+fun CodeEditor(
+    state: CodeEditorState,
+    modifier: Modifier = Modifier,
+    colors: CodeEditorColors = CodeDefaults.editorColors(),
+    typography: CodeTypography = CodeDefaults.typography(),
+    layout: CodeLayout = CodeDefaults.layout(),
+    autoFocus: Boolean = false,
+    onCodeChange: ((String) -> Unit)? = null,
+    onSelectionChange: ((TextRange) -> Unit)? = null,
+) {
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val textMeasurer = rememberTextMeasurer(cacheSize = 64)
+    val proxyState = rememberTextFieldState()
+    val focusRequester = remember { FocusRequester() }
+    var isFocused by remember { mutableStateOf(false) }
+    val verticalScrollState = rememberScrollState()
+    val horizontalScrollState = rememberScrollState()
+    @Suppress("DEPRECATION")
+    val clipboardManager = LocalClipboardManager.current
+    val currentOnCodeChange by rememberUpdatedState(onCodeChange)
+    val currentOnSelectionChange by rememberUpdatedState(onSelectionChange)
+
+    val baseTextStyle = remember(typography, colors.syntax) {
+        typography.resolvedText.copy(color = colors.syntax.text)
+    }
+    val baseLineHeightPx = remember(baseTextStyle, textMeasurer) {
+        val normal = textMeasurer.measure(
+            text = "Mg",
+            style = baseTextStyle,
+            softWrap = false,
+            skipCache = true,
+        ).size.height
+        val bold = textMeasurer.measure(
+            text = "Mg",
+            style = baseTextStyle.copy(fontWeight = FontWeight.Bold),
+            softWrap = false,
+            skipCache = true,
+        ).size.height
+        maxOf(normal, bold, 1).toFloat()
+    }
+    val charWidthPx = remember(baseTextStyle, textMeasurer) {
+        val width = textMeasurer.measure(
+            text = "0000000000",
+            style = baseTextStyle,
+            softWrap = false,
+            skipCache = true,
+        ).size.width
+        if (width > 0) width / 10f else 8f
+    }
+
+    // Transparent proxy: receives committed text from IME/soft keyboard and forwards it to the
+    // editor state. The proxy itself never holds the full document.
+    LaunchedEffect(state, proxyState) {
+        snapshotFlow { proxyState.text.toString() to proxyState.composition }
+            .collect { (pending, composition) ->
+                if (composition == null && pending.isNotEmpty()) {
+                    state.insertTypedText(pending)
+                    proxyState.edit {
+                        if (length > 0) replace(0, length, "")
+                    }
+                }
+            }
+    }
+
+    LaunchedEffect(state) {
+        var lastText = state.text
+        snapshotFlow { state.text }.collect { newText ->
+            if (newText != lastText) {
+                lastText = newText
+                currentOnCodeChange?.invoke(newText)
+            }
+        }
+    }
+
+    LaunchedEffect(state) {
+        var lastSelection = state.selection
+        snapshotFlow { state.selection }.collect { newSelection ->
+            if (newSelection != lastSelection) {
+                lastSelection = newSelection
+                currentOnSelectionChange?.invoke(newSelection)
+            }
+        }
+    }
+
+    LaunchedEffect(autoFocus) {
+        if (autoFocus) {
+            focusRequester.requestFocus()
+        }
+    }
+
+    val copyToClipboard: (String) -> Unit = { text ->
+        @Suppress("DEPRECATION")
+        clipboardManager.setText(AnnotatedString(text))
+    }
+    val readClipboard: () -> String? = {
+        @Suppress("DEPRECATION")
+        clipboardManager.getText()?.text
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .clip(layout.shape)
+            .background(colors.syntax.background)
+            .onPreviewKeyEvent { event ->
+                handleEditorKeyEvent(
+                    event = event,
+                    state = state,
+                    proxyState = proxyState,
+                    copyToClipboard = copyToClipboard,
+                    readClipboard = readClipboard,
+                )
+            },
+    ) {
+        val config = state.config
+        val viewportWidthPx = with(density) { maxWidth.toPx() }.takeIf { it.isFinite() && it > 0f } ?: 800f
+        val rawViewportHeightPx = with(density) { maxHeight.toPx() }.takeIf { it.isFinite() && it > 0f }
+        val viewportHeightPx = rawViewportHeightPx ?: (baseLineHeightPx * 20f)
+
+        val topPaddingPx = with(density) { layout.contentPadding.calculateTopPadding().toPx() }
+        val bottomPaddingPx = with(density) { layout.contentPadding.calculateBottomPadding().toPx() }
+        val startPaddingPx = with(density) {
+            layout.contentPadding.calculateStartPadding(layoutDirection).toPx()
+        }
+        val endPaddingPx = with(density) {
+            layout.contentPadding.calculateEndPadding(layoutDirection).toPx()
+        }
+        val numberWidthPx = with(density) { layout.lineNumberWidth.toPx() }
+        val dividerWidthPx = with(density) { layout.lineNumberDividerWidth.toPx() }
+        val lineNumberPaddingPx = with(density) { layout.lineNumberPadding.toPx() }
+        val gutterWidthPx = if (config.showLineNumbers) numberWidthPx + dividerWidthPx else 0f
+        val codeViewportWidthPx = (viewportWidthPx - gutterWidthPx).coerceAtLeast(1f)
+        val wrapWidthPx = (codeViewportWidthPx - startPaddingPx - endPaddingPx).coerceAtLeast(1f)
+
+        val metrics = remember(
+            state.document,
+            config.softWrap,
+            wrapWidthPx,
+            baseLineHeightPx,
+            charWidthPx,
+            topPaddingPx,
+            bottomPaddingPx,
+        ) {
+            EditorLayoutMetrics(
+                document = state.document,
+                softWrap = config.softWrap,
+                wrapWidthPx = wrapWidthPx,
+                baseLineHeightPx = baseLineHeightPx,
+                charWidthPx = charWidthPx,
+                topPaddingPx = topPaddingPx,
+                bottomPaddingPx = bottomPaddingPx,
+            )
+        }
+
+        val visibleRange by remember(metrics, viewportHeightPx) {
+            derivedStateOf {
+                metrics.visibleLineRange(
+                    scrollY = verticalScrollState.value.toFloat(),
+                    viewportHeightPx = viewportHeightPx,
+                    overscan = 2,
+                )
+            }
+        }
+
+        val lineNumberStyle = remember(baseTextStyle, colors.lineNumber) {
+            baseTextStyle.copy(color = colors.lineNumber, textAlign = TextAlign.End)
+        }
+
+        val visibleData = remember(
+            metrics,
+            visibleRange,
+            state.snapshot,
+            colors.syntax,
+            baseTextStyle,
+            config.softWrap,
+            config.showLineNumbers,
+            config.startLine,
+            wrapWidthPx,
+            lineNumberStyle,
+            textMeasurer,
+        ) {
+            measureVisibleLines(
+                range = visibleRange,
+                document = state.document,
+                snapshotLines = state.snapshot.lines,
+                metrics = metrics,
+                colors = colors.syntax,
+                baseTextStyle = baseTextStyle,
+                textMeasurer = textMeasurer,
+                softWrap = config.softWrap,
+                wrapWidthPx = wrapWidthPx,
+                showLineNumbers = config.showLineNumbers,
+                startLine = config.startLine,
+                lineNumberStyle = lineNumberStyle,
+            )
+        }
+
+        val contentHeightPx = max(metrics.totalHeightPx, viewportHeightPx)
+        val contentHeightDp = with(density) { contentHeightPx.toDp() }
+        val codeContentWidthPx = if (config.softWrap) {
+            codeViewportWidthPx
+        } else {
+            max(
+                codeViewportWidthPx,
+                startPaddingPx + metrics.maxLineLengthChars * charWidthPx + endPaddingPx + charWidthPx,
+            )
+        }
+        val codeContentWidthDp = with(density) { codeContentWidthPx.toDp() }
+        val gutterWidthDp = with(density) { gutterWidthPx.toDp() }
+        val cursorWidthPx = with(density) { 2.dp.toPx() }
+
+        Box(modifier = Modifier.fillMaxSize()) {
+            BasicTextField(
+                state = proxyState,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .size(1.dp)
+                    .focusRequester(focusRequester)
+                    .onFocusChanged { focusState -> isFocused = focusState.isFocused },
+                readOnly = config.readOnly,
+                textStyle = TextStyle(color = Color.Transparent),
+                cursorBrush = SolidColor(Color.Transparent),
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(verticalScrollState),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(contentHeightDp),
+                ) {
+                    if (config.showLineNumbers) {
+                        Canvas(
+                            modifier = Modifier
+                                .width(gutterWidthDp)
+                                .height(contentHeightDp),
+                        ) {
+                            val dividerLeft = numberWidthPx
+                            if (dividerWidthPx > 0f) {
+                                drawRect(
+                                    color = colors.lineNumberDivider,
+                                    topLeft = Offset(dividerLeft, 0f),
+                                    size = Size(dividerWidthPx, size.height),
+                                )
+                            }
+                            for ((line, numberLayout) in visibleData.lineNumberLayouts) {
+                                val lineTop = metrics.lineTop(line)
+                                val textX = (numberWidthPx - lineNumberPaddingPx - numberLayout.size.width)
+                                    .coerceAtLeast(0f)
+                                val firstRowHeight = max(metrics.baseLineHeightPx, numberLayout.size.height.toFloat())
+                                val textY = lineTop + ((firstRowHeight - numberLayout.size.height) / 2f)
+                                    .coerceAtLeast(0f)
+                                drawText(numberLayout, topLeft = Offset(textX, textY))
+                            }
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .then(
+                                if (!config.softWrap) {
+                                    Modifier.horizontalScroll(horizontalScrollState)
+                                } else {
+                                    Modifier
+                                }
+                            ),
+                    ) {
+                        Canvas(
+                            modifier = Modifier
+                                .width(codeContentWidthDp)
+                                .height(contentHeightDp)
+                                .pointerInput(
+                                    metrics,
+                                    visibleData,
+                                    config.softWrap,
+                                    baseTextStyle,
+                                ) {
+                                    detectTapGestures { position ->
+                                        focusRequester.requestFocus()
+                                        val line = metrics.lineAtY(position.y)
+                                        val document = state.document
+                                        val lineStart = document.lineStart(line)
+                                        val lineLength = document.lineLength(line)
+                                        val layoutResult = visibleData.layouts[line]
+                                        val localOffset = if (layoutResult != null) {
+                                            layoutResult.getOffsetForPosition(
+                                                Offset(
+                                                    x = (position.x - startPaddingPx).coerceAtLeast(0f),
+                                                    y = position.y - metrics.lineTop(line),
+                                                )
+                                            )
+                                        } else {
+                                            ((position.x - startPaddingPx) / charWidthPx)
+                                                .roundToInt()
+                                                .coerceIn(0, lineLength)
+                                        }
+                                        state.moveCaretTo(lineStart + localOffset.coerceIn(0, lineLength))
+                                    }
+                                },
+                        ) {
+                            val document = state.document
+                            val selection = state.selection
+                            val cursorLine = document.offsetToLineColumn(
+                                state.cursorOffset.coerceIn(0, state.text.length)
+                            ).line
+
+                            if (isFocused && colors.activeLineBackground.alpha > 0f) {
+                                val top = metrics.lineTop(cursorLine)
+                                drawRect(
+                                    color = colors.activeLineBackground,
+                                    topLeft = Offset(0f, top),
+                                    size = Size(size.width, metrics.lineHeight(cursorLine)),
+                                )
+                            }
+
+                            if (!selection.collapsed) {
+                                for ((line, layoutResult) in visibleData.layouts) {
+                                    val lineStart = document.lineStart(line)
+                                    val lineLength = document.lineLength(line)
+                                    val lineEnd = lineStart + lineLength
+                                    if (selection.max < lineStart || selection.min > lineEnd) continue
+                                    val localStart = (maxOf(selection.min, lineStart) - lineStart)
+                                        .coerceIn(0, lineLength)
+                                    val localEnd = (minOf(selection.max, lineEnd) - lineStart)
+                                        .coerceIn(0, lineLength)
+                                    val top = metrics.lineTop(line)
+                                    if (localStart < localEnd) {
+                                        val path = layoutResult.getPathForRange(localStart, localEnd)
+                                        translate(left = startPaddingPx, top = top) {
+                                            drawPath(path, color = colors.selectionBackground)
+                                        }
+                                    }
+                                    val newlineSelected = selection.min <= lineEnd && selection.max > lineEnd
+                                    if (newlineSelected) {
+                                        val endRect = layoutResult.getCursorRect(lineLength)
+                                        val height = if (endRect.height > 0f) endRect.height else metrics.lineHeight(line)
+                                        drawRect(
+                                            color = colors.selectionBackground,
+                                            topLeft = Offset(startPaddingPx + endRect.left, top + endRect.top),
+                                            size = Size(charWidthPx * 0.5f, height),
+                                        )
+                                    }
+                                }
+                            }
+
+                            for ((line, layoutResult) in visibleData.layouts) {
+                                drawText(
+                                    textLayoutResult = layoutResult,
+                                    topLeft = Offset(startPaddingPx, metrics.lineTop(line)),
+                                )
+                            }
+
+                            if (isFocused) {
+                                val cursor = state.cursorOffset.coerceIn(0, state.text.length)
+                                val line = document.offsetToLineColumn(cursor).line
+                                val layoutResult = visibleData.layouts[line]
+                                if (layoutResult != null) {
+                                    val lineStart = document.lineStart(line)
+                                    val localOffset = (cursor - lineStart)
+                                        .coerceIn(0, document.lineLength(line))
+                                    val cursorRect = layoutResult.getCursorRect(localOffset)
+                                    val top = metrics.lineTop(line)
+                                    val caretHeight = if (cursorRect.height > 0f) {
+                                        cursorRect.height
+                                    } else {
+                                        metrics.lineHeight(line)
+                                    }
+                                    drawRect(
+                                        color = colors.cursor,
+                                        topLeft = Offset(startPaddingPx + cursorRect.left, top + cursorRect.top),
+                                        size = Size(cursorWidthPx, caretHeight),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class VisibleEditorLines(
+    val layouts: Map<Int, TextLayoutResult>,
+    val lineNumberLayouts: Map<Int, TextLayoutResult>,
+)
+
+private fun measureVisibleLines(
+    range: IntRange,
+    document: com.hrm.codehigh.document.CodeDocument,
+    snapshotLines: List<LineHighlight>,
+    metrics: EditorLayoutMetrics,
+    colors: CodeColors,
+    baseTextStyle: TextStyle,
+    textMeasurer: TextMeasurer,
+    softWrap: Boolean,
+    wrapWidthPx: Float,
+    showLineNumbers: Boolean,
+    startLine: Int,
+    lineNumberStyle: TextStyle,
+): VisibleEditorLines {
+    val layouts = LinkedHashMap<Int, TextLayoutResult>()
+    val lineNumbers = LinkedHashMap<Int, TextLayoutResult>()
+    val constraints = if (softWrap) {
+        Constraints(maxWidth = wrapWidthPx.roundToInt().coerceAtLeast(1))
+    } else {
+        Constraints()
+    }
+    for (line in range) {
+        val lineText = document.lineText(line)
+        val annotated = buildEditorLineAnnotatedString(
+            lineText = lineText,
+            highlight = snapshotLines.getOrNull(line),
+            colors = colors,
+        )
+        val layout = textMeasurer.measure(
+            text = annotated,
+            style = baseTextStyle,
+            softWrap = softWrap,
+            constraints = constraints,
+            skipCache = false,
+        )
+        layouts[line] = layout
+        metrics.updateLineHeight(line, max(layout.size.height.toFloat(), metrics.baseLineHeightPx))
+        if (showLineNumbers) {
+            lineNumbers[line] = textMeasurer.measure(
+                text = (startLine + line).toString(),
+                style = lineNumberStyle,
+                softWrap = false,
+                skipCache = false,
+            )
+        }
+    }
+    return VisibleEditorLines(layouts = layouts, lineNumberLayouts = lineNumbers)
+}
+
+private fun buildEditorLineAnnotatedString(
+    lineText: String,
+    highlight: LineHighlight?,
+    colors: CodeColors,
+): AnnotatedString {
+    if (lineText.isEmpty()) return AnnotatedString("")
+    val tokens = highlight?.tokens.orEmpty()
+    if (tokens.isEmpty()) return AnnotatedString(lineText)
+    return buildAnnotatedString {
+        var cursor = 0
+        for (token in tokens) {
+            val start = token.range.first.coerceIn(0, lineText.length)
+            val end = (token.range.last + 1).coerceIn(start, lineText.length)
+            if (end <= cursor) continue
+            if (start > cursor) {
+                append(lineText.substring(cursor, start))
+            }
+            val segmentStart = maxOf(start, cursor)
+            if (segmentStart < end) {
+                pushStyle(
+                    SpanStyle(
+                        color = colors.colorFor(token.type),
+                        fontWeight = if (token.type == TokenType.KEYWORD) {
+                            FontWeight.Bold
+                        } else {
+                            FontWeight.Normal
+                        },
+                        fontStyle = if (token.type == TokenType.COMMENT) {
+                            FontStyle.Italic
+                        } else {
+                            FontStyle.Normal
+                        },
+                    )
+                )
+                append(lineText.substring(segmentStart, end))
+                pop()
+                cursor = end
+            }
+        }
+        if (cursor < lineText.length) {
+            append(lineText.substring(cursor))
+        }
+    }
+}
+
+private fun handleEditorKeyEvent(
+    event: KeyEvent,
+    state: CodeEditorState,
+    proxyState: TextFieldState,
+    copyToClipboard: (String) -> Unit,
+    readClipboard: () -> String?,
+): Boolean {
+    if (event.type != KeyEventType.KeyDown) return false
+    if (proxyState.composition != null) return false
+
+    val shortcut = event.isCtrlPressed || event.isMetaPressed
+    if (shortcut) {
+        return when (event.key) {
+            Key.Z -> {
+                if (event.isShiftPressed) state.redo() else state.undo()
+                true
+            }
+            Key.Y -> {
+                state.redo()
+                true
+            }
+            Key.A -> {
+                state.selectAll()
+                true
+            }
+            Key.C -> {
+                val selected = state.selectedText
+                if (selected.isNotEmpty()) copyToClipboard(selected)
+                true
+            }
+            Key.X -> {
+                val selected = state.selectedText
+                if (selected.isNotEmpty()) {
+                    copyToClipboard(selected)
+                    state.deleteBackward()
+                }
+                true
+            }
+            Key.V -> {
+                readClipboard()?.let { state.insertText(it) }
+                true
+            }
+            else -> false
+        }
+    }
+
+    val extend = event.isShiftPressed
+    return when (event.key) {
+        Key.DirectionLeft -> {
+            state.moveCaretBy(-1, extend)
+            true
+        }
+        Key.DirectionRight -> {
+            state.moveCaretBy(1, extend)
+            true
+        }
+        Key.DirectionUp -> {
+            state.moveCaretVertically(-1, extend)
+            true
+        }
+        Key.DirectionDown -> {
+            state.moveCaretVertically(1, extend)
+            true
+        }
+        Key.MoveHome -> {
+            state.moveCaretToLineStart(extend)
+            true
+        }
+        Key.MoveEnd -> {
+            state.moveCaretToLineEnd(extend)
+            true
+        }
+        Key.Backspace -> {
+            state.deleteBackward()
+            true
+        }
+        Key.Delete -> {
+            state.deleteForward()
+            true
+        }
+        Key.Enter, Key.NumPadEnter -> {
+            state.newLine()
+            true
+        }
+        Key.Tab -> {
+            if (event.isShiftPressed) state.outdent() else state.indent()
+            true
+        }
+        else -> false
+    }
+}

@@ -197,6 +197,10 @@ object CodeDefaults {
 
     @Composable
     fun layout(): CodeLayout = LocalCodeLayout.current
+
+    /** Editor overlay colors derived from the current syntax palette. */
+    @Composable
+    fun editorColors(syntax: CodeColors = colors()): CodeEditorColors = CodeEditorColors.from(syntax)
 }
 
 @Composable

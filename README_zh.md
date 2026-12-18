@@ -221,6 +221,33 @@ fun StreamingCode() {
 }
 ```
 
+### 可编辑代码（Phase 1 骨架）
+
+`CodeEditor` 提供可编辑、视口渲染的代码编辑区域，与 `CodeBlock` 共用 `CodeColors`、`CodeTypography` 与 `CodeLayout`。它只布局可见行，支持行号、软换行、选区、缩进/括号辅助、撤销/重做，并通过透明输入代理接收文本输入。宿主需要为编辑器提供有界高度。
+
+```kotlin
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.unit.dp
+import com.hrm.codehigh.renderer.CodeEditor
+import com.hrm.codehigh.renderer.rememberCodeEditorState
+
+@Composable
+fun EditableCode() {
+    val state = rememberCodeEditorState(initialCode = code, language = "kotlin")
+    CodeEditor(
+        state = state,
+        modifier = Modifier.fillMaxWidth().height(320.dp),
+        onCodeChange = { newCode -> /* 同步宿主状态 */ },
+    )
+
+    // state.config = state.config.copy(softWrap = true, showLineNumbers = true, readOnly = false)
+    // state.undo(); state.redo(); state.setSelection(TextRange(0, 4))
+}
+```
+
+parser 模块同时公开 `CodeDocument`、`TextChange` 与 `CodeHighlightSession`，可供无 Compose 依赖的任意编辑增量高亮使用。编辑能力仍在持续完善中，移动端 IME 与软键盘边界情况属于后续 Phase 1 工作。
+
 ### 可折叠代码块
 
 对于长代码块，使用 `maxVisibleLines` 使其可折叠：

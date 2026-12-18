@@ -221,6 +221,33 @@ fun StreamingCode() {
 }
 ```
 
+### Editable Code Editor (Phase 1 Skeleton)
+
+`CodeEditor` provides an editable, viewport-rendered code surface that shares `CodeColors`, `CodeTypography` and `CodeLayout` with `CodeBlock`. It renders only visible lines, supports line numbers, soft wrap, selection, indentation/bracket helpers, undo/redo, and uses a transparent input proxy for text input. The editor must be given a bounded height.
+
+```kotlin
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.unit.dp
+import com.hrm.codehigh.renderer.CodeEditor
+import com.hrm.codehigh.renderer.rememberCodeEditorState
+
+@Composable
+fun EditableCode() {
+    val state = rememberCodeEditorState(initialCode = code, language = "kotlin")
+    CodeEditor(
+        state = state,
+        modifier = Modifier.fillMaxWidth().height(320.dp),
+        onCodeChange = { newCode -> /* host state sync */ },
+    )
+
+    // state.config = state.config.copy(softWrap = true, showLineNumbers = true, readOnly = false)
+    // state.undo(); state.redo(); state.setSelection(TextRange(0, 4))
+}
+```
+
+The parser module also exposes `CodeDocument`, `TextChange` and `CodeHighlightSession` for arbitrary-edit incremental highlighting without Compose. Editor APIs are under active development; mobile IME and soft-keyboard edge cases remain part of Phase 1 follow-up work.
+
 ### Collapsible Code Blocks
 
 For long code blocks, use `maxVisibleLines` to make them collapsible:
