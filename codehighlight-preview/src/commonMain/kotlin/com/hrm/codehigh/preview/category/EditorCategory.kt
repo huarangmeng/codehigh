@@ -26,8 +26,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import com.hrm.codehigh.document.TextChange
 import com.hrm.codehigh.preview.data.SampleCode
 import com.hrm.codehigh.renderer.CodeEditor
+import com.hrm.codehigh.renderer.CodeEditorChange
 import com.hrm.codehigh.renderer.rememberCodeEditorState
 
 /**
@@ -40,6 +42,8 @@ internal fun EditorCategory() {
         language = "kotlin",
     )
     var searchQuery by remember { mutableStateOf("") }
+    var lastChange by remember { mutableStateOf<CodeEditorChange?>(null) }
+    var changeCount by remember { mutableStateOf(0) }
     val cursor = state.document.offsetToLineColumn(state.cursorOffset.coerceIn(0, state.text.length))
 
     LazyColumn(
@@ -93,6 +97,39 @@ internal fun EditorCategory() {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        TextButton(
+                            onClick = {
+                                state.applyChange(
+                                    TextChange(
+                                        startOffset = 0,
+                                        removedLength = 0,
+                                        insertedText = "// applyChange\n",
+                                    )
+                                )
+                            },
+                            enabled = !state.config.readOnly,
+                        ) { Text("applyChange 插入注释") }
+                        Text(
+                            "变更回调: $changeCount 次",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                    val event = lastChange
+                    Text(
+                        if (event == null) {
+                            "最近变更: 暂无（编辑或点击 applyChange）"
+                        } else {
+                            "最近变更: ${event.origin} · start=${event.change.startOffset}, " +
+                                "removed=${event.change.removedLength}, " +
+                                "inserted=${event.change.insertedText.length} · " +
+                                "${event.document.lineCount} 行"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         OutlinedTextField(
                             value = searchQuery,
                             onValueChange = {
@@ -135,6 +172,10 @@ internal fun EditorCategory() {
                     .fillMaxWidth()
                     .height(420.dp)
                     .clip(RoundedCornerShape(8.dp)),
+                onChange = { event ->
+                    lastChange = event
+                    changeCount += 1
+                },
             )
         }
     }
