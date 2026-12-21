@@ -229,6 +229,7 @@ fun StreamingCode() {
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.unit.dp
+import com.hrm.codehigh.document.TextChange
 import com.hrm.codehigh.renderer.CodeEditor
 import com.hrm.codehigh.renderer.rememberCodeEditorState
 
@@ -239,14 +240,23 @@ fun EditableCode() {
         state = state,
         modifier = Modifier.fillMaxWidth().height(320.dp),
         onCodeChange = { newCode -> /* host state sync */ },
+        onChange = { event ->
+            // event.change: exact UTF-16 edit
+            // event.document: resulting document
+            // event.selection: resulting selection
+            // event.origin: EDIT / UNDO / REDO / REPLACE
+        },
     )
 
+    // state.applyChange(TextChange(0, 0, "// ")) // single undoable edit
     // state.config = state.config.copy(softWrap = true, showLineNumbers = true, readOnly = false)
     // state.undo(); state.redo(); state.setSelection(TextRange(0, 4))
     // state.setSearch("fun"); state.nextSearchMatch()
     // state.setDecorations(listOf(CodeDecoration(TextRange(0, 3), CodeDecorationKind.DIAGNOSTIC_WARNING)))
 }
 ```
+
+`state.applyChange(change)` applies a `TextChange` as a single undoable edit and returns whether it was accepted. `onChange` reports every committed change, including `applyChange`, undo, redo and `setText`, with the exact edit, resulting document, selection and origin.
 
 The parser module also exposes `CodeDocument`, `TextChange` and `CodeHighlightSession` for arbitrary-edit incremental highlighting without Compose. Editor APIs are under active development; mobile IME and soft-keyboard edge cases remain part of Phase 1 follow-up work.
 

@@ -229,6 +229,7 @@ fun StreamingCode() {
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.unit.dp
+import com.hrm.codehigh.document.TextChange
 import com.hrm.codehigh.renderer.CodeEditor
 import com.hrm.codehigh.renderer.rememberCodeEditorState
 
@@ -239,14 +240,23 @@ fun EditableCode() {
         state = state,
         modifier = Modifier.fillMaxWidth().height(320.dp),
         onCodeChange = { newCode -> /* 同步宿主状态 */ },
+        onChange = { event ->
+            // event.change：精确的 UTF-16 变更
+            // event.document：变更后的文档
+            // event.selection：变更后的选区
+            // event.origin：EDIT / UNDO / REDO / REPLACE
+        },
     )
 
+    // state.applyChange(TextChange(0, 0, "// ")) // 单次可撤销编辑
     // state.config = state.config.copy(softWrap = true, showLineNumbers = true, readOnly = false)
     // state.undo(); state.redo(); state.setSelection(TextRange(0, 4))
     // state.setSearch("fun"); state.nextSearchMatch()
     // state.setDecorations(listOf(CodeDecoration(TextRange(0, 3), CodeDecorationKind.DIAGNOSTIC_WARNING)))
 }
 ```
+
+`state.applyChange(change)` 将 `TextChange` 作为单次可撤销编辑应用，并返回是否被接受。`onChange` 会在每次提交的文本变更后回调，包括 `applyChange`、撤销、重做与 `setText`，提供精确变更、结果文档、选区与来源。
 
 parser 模块同时公开 `CodeDocument`、`TextChange` 与 `CodeHighlightSession`，可供无 Compose 依赖的任意编辑增量高亮使用。编辑能力仍在持续完善中，移动端 IME 与软键盘边界情况属于后续 Phase 1 工作。
 

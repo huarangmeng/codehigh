@@ -6,6 +6,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runSkikoComposeUiTest
 import androidx.compose.ui.test.withKeyDown
+import com.hrm.codehigh.document.TextChange
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -155,5 +157,34 @@ class CodeEditorDesktopTest {
 
         input.performKeyInput { pressKey(Key.Backspace) }
         waitUntil(timeoutMillis = 5_000) { state.text == "fun main() {\n   " }
+    }
+
+    @Test
+    fun should_emitStructuredChangeEvents_when_editorAndStateEdit() = runSkikoComposeUiTest(
+        size = Size(512f, 256f),
+    ) {
+        val state = CodeEditorState("", "kotlin")
+        val events = mutableListOf<CodeEditorChange>()
+        setContent {
+            CodeEditor(
+                state = state,
+                modifier = Modifier.fillMaxSize(),
+                onChange = { events += it },
+            )
+        }
+        waitForIdle()
+
+        state.applyChange(TextChange(0, 0, "val x = 1"))
+        assertEquals(1, events.size)
+        assertEquals(TextChange(0, 0, "val x = 1"), events.single().change)
+        assertEquals("val x = 1", events.single().document.text)
+
+        val input = onNode(hasSetTextAction())
+        input.performTextInput("2")
+        waitUntil(timeoutMillis = 5_000) { state.text == "val x = 12" }
+        waitForIdle()
+        assertEquals(2, events.size)
+        assertEquals(TextChange(9, 0, "2"), events.last().change)
+        assertEquals(TextRange(10), events.last().selection)
     }
 }

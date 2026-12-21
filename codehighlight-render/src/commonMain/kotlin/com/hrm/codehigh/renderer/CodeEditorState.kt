@@ -13,6 +13,36 @@ import com.hrm.codehigh.document.TextChange
 import com.hrm.codehigh.stream.CodeHighlightSession
 import com.hrm.codehigh.stream.HighlightSnapshot
 
+/** Describes how a [CodeEditorChange] was produced. */
+enum class CodeEditorChangeOrigin {
+    /** A direct edit command, input proxy commit, or [CodeEditorState.applyChange]. */
+    EDIT,
+
+    /** Reverting a previous edit. */
+    UNDO,
+
+    /** Reapplying a reverted edit. */
+    REDO,
+
+    /** Replacing the whole document through [CodeEditorState.setText]. */
+    REPLACE,
+}
+
+/**
+ * Structured description of a committed source change.
+ *
+ * @property change Exact UTF-16 edit applied to the previous source.
+ * @property document Document after the change.
+ * @property selection Selection after the change.
+ * @property origin How the change was produced.
+ */
+data class CodeEditorChange(
+    val change: TextChange,
+    val document: CodeDocument,
+    val selection: TextRange,
+    val origin: CodeEditorChangeOrigin,
+)
+
 /**
  * Observable state and edit command layer for [CodeEditor].
  *
@@ -42,6 +72,7 @@ class CodeEditorState(
     private val undoStack = mutableStateListOf<HistoryEntry>()
     private val redoStack = mutableStateListOf<HistoryEntry>()
     private val decorationState = mutableStateListOf<CodeDecoration>()
+    private val changeListeners = mutableListOf<(CodeEditorChange) -> Unit>()
 
     private var searchQueryState by mutableStateOf("")
     private var searchOptionsState by mutableStateOf(CodeSearchOptions())
@@ -107,6 +138,7 @@ class CodeEditorState(
     /** Replaces the whole document and clears history, decorations and search state. */
     fun setText(newText: String) {
         if (newText == text) return
+        val oldLength = text.length
         documentState = CodeDocument(newText)
         snapshotState = highlightSession.reset(newText)
         anchorState = 0
@@ -115,6 +147,35 @@ class CodeEditorState(
         redoStack.clear()
         decorationState.clear()
         clearSearch()
+        notifyChange(
+            change = TextChange(0, oldLength, newText),
+            origin = CodeEditorChangeOrigin.REPLACE,
+        )
+    }
+
+    /**
+     * Applies [change] as a single undoable edit.
+     *
+     * The current selection is mapped through the change: offsets before the edit stay fixed,
+     * offsets after the edit shift with the document, and positions inside the replaced range move
+     * to the end of [TextChange.insertedText]. A collapsed caret at a pure insertion point moves
+     * after the inserted text.
+     *
+     * @return true when [change] was applied; false when the editor is read-only, [change] has an
+     *   invalid range, or it removes and inserts nothing.
+     */
+    fun applyChange(change: TextChange): Boolean {
+        if (config.readOnly) return false
+        if (!change.isValidFor(text.length)) return false
+        if (change.removedLength == 0 && change.insertedText.isEmpty()) return false
+        val mapped = mapSelectionThroughChange(change)
+        applyTextChange(
+            change = change,
+            newAnchor = mapped.anchor,
+            newFocus = mapped.focus,
+            mergeTyping = false,
+        )
+        return true
     }
 
     /** Switches highlighting language and re-tokenizes from scratch. */
@@ -458,7 +519,7 @@ class CodeEditorState(
         if (config.readOnly) return
         val entry = undoStack.removeLastOrNull() ?: return
         redoStack.add(entry)
-        applyExplicitChange(entry.inverse, entry.before)
+        applyExplicitChange(entry.inverse, entry.before, CodeEditorChangeOrigin.UNDO)
     }
 
     /** Reapplies the most recently reverted edit. */
@@ -466,7 +527,7 @@ class CodeEditorState(
         if (config.readOnly) return
         val entry = redoStack.removeLastOrNull() ?: return
         undoStack.add(entry)
-        applyExplicitChange(entry.forward, entry.after)
+        applyExplicitChange(entry.forward, entry.after, CodeEditorChangeOrigin.REDO)
     }
 
     private fun insertOpeningBracket(open: Char, close: Char) {
@@ -522,11 +583,17 @@ class CodeEditorState(
             inverse = inverse,
             before = oldSelection,
             after = SelectionState(anchorState, focusState),
+            mergeableTyping = mergeTyping,
         )
         recordHistory(entry, mergeTyping)
+        notifyChange(change, CodeEditorChangeOrigin.EDIT)
     }
 
-    private fun applyExplicitChange(change: TextChange, selection: SelectionState) {
+    private fun applyExplicitChange(
+        change: TextChange,
+        selection: SelectionState,
+        origin: CodeEditorChangeOrigin,
+    ) {
         val newDocument = documentState.apply(change)
         val newText = newDocument.text
         val newSnapshot = highlightSession.applyChange(newDocument, change)
@@ -536,6 +603,42 @@ class CodeEditorState(
         focusState = selection.focus.coerceIn(0, newText.length)
         remapDecorationsAfterChange(change, newText.length)
         refreshSearchAfterChange()
+        notifyChange(change, origin)
+    }
+
+    internal fun addChangeListener(listener: (CodeEditorChange) -> Unit) {
+        changeListeners.add(listener)
+    }
+
+    internal fun removeChangeListener(listener: (CodeEditorChange) -> Unit) {
+        changeListeners.remove(listener)
+    }
+
+    private fun mapSelectionThroughChange(change: TextChange): SelectionState {
+        val changeEnd = change.startOffset + change.removedLength
+        val delta = change.insertedText.length - change.removedLength
+        fun mapOffset(offset: Int): Int = when {
+            offset < change.startOffset -> offset
+            offset >= changeEnd -> offset + delta
+            else -> change.startOffset + change.insertedText.length
+        }
+        return SelectionState(
+            anchor = mapOffset(anchorState),
+            focus = mapOffset(focusState),
+        )
+    }
+
+    private fun notifyChange(change: TextChange, origin: CodeEditorChangeOrigin) {
+        if (changeListeners.isEmpty()) return
+        val event = CodeEditorChange(
+            change = change,
+            document = documentState,
+            selection = selection,
+            origin = origin,
+        )
+        for (listener in changeListeners.toList()) {
+            listener(event)
+        }
     }
 
     private fun recordHistory(entry: HistoryEntry, mergeTyping: Boolean) {
@@ -544,7 +647,8 @@ class CodeEditorState(
             val last = undoStack.last()
             val previous = last.forward
             val current = entry.forward
-            val canMerge = previous.removedLength == 0 &&
+            val canMerge = last.mergeableTyping &&
+                previous.removedLength == 0 &&
                 current.removedLength == 0 &&
                 previous.insertedText.isNotEmpty() &&
                 current.insertedText.isNotEmpty() &&
@@ -560,6 +664,7 @@ class CodeEditorState(
                     inverse = mergedInverse,
                     before = last.before,
                     after = entry.after,
+                    mergeableTyping = true,
                 )
                 return
             }
@@ -685,6 +790,7 @@ class CodeEditorState(
         val inverse: TextChange,
         val before: SelectionState,
         val after: SelectionState,
+        val mergeableTyping: Boolean,
     )
 
     private data class LineEdit(

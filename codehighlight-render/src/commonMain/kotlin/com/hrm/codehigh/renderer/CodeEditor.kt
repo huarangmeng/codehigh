@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -100,6 +101,8 @@ import kotlin.math.roundToInt
  * @param autoFocus requests input focus when the editor enters composition.
  * @param onCodeChange called after the source text changes.
  * @param onSelectionChange called after the selection changes.
+ * @param onChange called synchronously with structured details for every committed text change,
+ *   including [CodeEditorState.applyChange], undo, redo and [CodeEditorState.setText].
  */
 @Composable
 fun CodeEditor(
@@ -111,6 +114,7 @@ fun CodeEditor(
     autoFocus: Boolean = false,
     onCodeChange: ((String) -> Unit)? = null,
     onSelectionChange: ((TextRange) -> Unit)? = null,
+    onChange: ((CodeEditorChange) -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
@@ -124,6 +128,7 @@ fun CodeEditor(
     val clipboardManager = LocalClipboardManager.current
     val currentOnCodeChange by rememberUpdatedState(onCodeChange)
     val currentOnSelectionChange by rememberUpdatedState(onSelectionChange)
+    val currentOnChange by rememberUpdatedState(onChange)
 
     val baseTextStyle = remember(typography, colors.syntax) {
         typography.resolvedText.copy(color = colors.syntax.text)
@@ -165,6 +170,16 @@ fun CodeEditor(
                     }
                 }
             }
+    }
+
+    DisposableEffect(state) {
+        val listener: (CodeEditorChange) -> Unit = { event ->
+            currentOnChange?.invoke(event)
+        }
+        state.addChangeListener(listener)
+        onDispose {
+            state.removeChangeListener(listener)
+        }
     }
 
     LaunchedEffect(state) {

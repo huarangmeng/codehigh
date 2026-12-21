@@ -1,6 +1,7 @@
 package com.hrm.codehigh.renderer
 
 import androidx.compose.ui.text.TextRange
+import com.hrm.codehigh.document.TextChange
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -319,5 +320,100 @@ class CodeEditorStateTest {
         assertTrue(state.searchMatches.isEmpty())
         assertTrue(state.decorations.isEmpty())
         assertEquals(-1, state.activeSearchMatchIndex)
+    }
+
+    @Test
+    fun should_applyChangeWithMappedSelection_when_rangeIsValid() {
+        val state = CodeEditorState("val answer = 41", "kotlin")
+        state.setSelection(TextRange(13))
+        assertTrue(state.applyChange(TextChange(13, 2, "42")))
+        assertEquals("val answer = 42", state.text)
+        assertEquals(TextRange(15), state.selection)
+
+        state.setSelection(TextRange(0, 3))
+        assertTrue(state.applyChange(TextChange(4, 0, "new ")))
+        assertEquals("val new answer = 42", state.text)
+        assertEquals(TextRange(0, 3), state.selection)
+
+        state.setSelection(TextRange(4, 8))
+        assertTrue(state.applyChange(TextChange(4, 4, "final ")))
+        assertEquals("val final answer = 42", state.text)
+        assertEquals(TextRange(10), state.selection)
+
+        assertTrue(state.canUndo)
+        state.undo()
+        assertEquals("val new answer = 42", state.text)
+        state.redo()
+        assertEquals("val final answer = 42", state.text)
+    }
+
+    @Test
+    fun should_keepApplyChangeAsSeparateUndoStep_when_typingFollows() {
+        val state = CodeEditorState("", "kotlin")
+        assertTrue(state.applyChange(TextChange(0, 0, "abc")))
+        state.insertTypedText("d")
+        assertEquals("abcd", state.text)
+        state.undo()
+        assertEquals("abc", state.text)
+    }
+
+    @Test
+    fun should_rejectInvalidOrBlockedChanges_when_applyChangeCalled() {
+        val state = CodeEditorState("abc", "kotlin")
+        assertFalse(state.applyChange(TextChange(2, 2, "x")))
+        assertFalse(state.applyChange(TextChange(-1, 0, "x")))
+        assertFalse(state.applyChange(TextChange(0, 0, "")))
+        assertEquals("abc", state.text)
+        assertFalse(state.canUndo)
+
+        val readOnly = CodeEditorState(
+            initialCode = "abc",
+            language = "kotlin",
+            initialConfig = CodeEditorConfig(readOnly = true),
+        )
+        assertFalse(readOnly.applyChange(TextChange(0, 0, "x")))
+        assertEquals("abc", readOnly.text)
+    }
+
+    @Test
+    fun should_emitStructuredChanges_when_editsUndoRedoAndReplace() {
+        val state = CodeEditorState("", "kotlin")
+        val events = mutableListOf<CodeEditorChange>()
+        state.addChangeListener { events += it }
+
+        assertTrue(state.applyChange(TextChange(0, 0, "abc")))
+        state.insertTypedText("d")
+        state.undo()
+        state.redo()
+        state.setText("reset")
+
+        assertEquals(
+            listOf(
+                CodeEditorChangeOrigin.EDIT,
+                CodeEditorChangeOrigin.EDIT,
+                CodeEditorChangeOrigin.UNDO,
+                CodeEditorChangeOrigin.REDO,
+                CodeEditorChangeOrigin.REPLACE,
+            ),
+            events.map { it.origin },
+        )
+        assertEquals(TextChange(0, 0, "abc"), events[0].change)
+        assertEquals("abc", events[0].document.text)
+        assertEquals(TextRange(3), events[0].selection)
+
+        assertEquals(TextChange(3, 0, "d"), events[1].change)
+        assertEquals(TextRange(4), events[1].selection)
+
+        assertEquals(TextChange(3, 1, ""), events[2].change)
+        assertEquals("abc", events[2].document.text)
+        assertEquals(TextRange(3), events[2].selection)
+
+        assertEquals(TextChange(3, 0, "d"), events[3].change)
+        assertEquals("abcd", events[3].document.text)
+        assertEquals(TextRange(4), events[3].selection)
+
+        assertEquals(TextChange(0, 4, "reset"), events[4].change)
+        assertEquals("reset", events[4].document.text)
+        assertEquals(TextRange.Zero, events[4].selection)
     }
 }
