@@ -187,4 +187,30 @@ class CodeEditorDesktopTest {
         assertEquals(TextChange(9, 0, "2"), events.last().change)
         assertEquals(TextRange(10), events.last().selection)
     }
+
+    @Test
+    fun should_enableEditing_whenModeChangesFromDisplayToEditable() = runSkikoComposeUiTest(
+        size = Size(512f, 256f),
+    ) {
+        val state = CodeEditorState(
+            initialCode = "abc",
+            language = "kotlin",
+            initialConfig = CodeEditorConfig(mode = CodeEditorMode.DISPLAY),
+        )
+        setContent {
+            CodeEditor(
+                state = state,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        waitForIdle()
+
+        state.config = state.config.copy(mode = CodeEditorMode.EDITABLE)
+        waitForIdle()
+
+        val input = onNode(hasSetTextAction())
+        input.performTextInput("x")
+        waitUntil(timeoutMillis = 5_000) { state.text == "xabc" }
+        assertEquals("xabc", state.text)
+    }
 }

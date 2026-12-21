@@ -164,13 +164,15 @@ class CodeEditorStateTest {
     }
 
     @Test
-    fun should_blockEdits_when_readOnly() {
+    fun should_blockEdits_whenModeIsReadOnly() {
         val state = CodeEditorState(
             initialCode = "val a = 1",
             language = "kotlin",
-            initialConfig = CodeEditorConfig(readOnly = true),
+            initialConfig = CodeEditorConfig(mode = CodeEditorMode.READ_ONLY),
         )
         state.moveCaretTo(state.text.length)
+        state.selectAll()
+        assertEquals(TextRange(0, state.text.length), state.selection)
         state.insertTypedText("x")
         state.deleteBackward()
         state.newLine()
@@ -179,6 +181,47 @@ class CodeEditorStateTest {
         assertEquals("val a = 1", state.text)
         assertFalse(state.canUndo)
         assertTrue(state.canRedo.not())
+    }
+
+    @Test
+    fun should_blockEdits_whenModeIsDisplay() {
+        val state = CodeEditorState(
+            initialCode = "val a = 1",
+            language = "kotlin",
+            initialConfig = CodeEditorConfig(mode = CodeEditorMode.DISPLAY),
+        )
+        assertFalse(state.applyChange(TextChange(0, 0, "x")))
+        state.insertTypedText("x")
+        state.deleteBackward()
+        state.newLine()
+        state.indent()
+        assertEquals("val a = 1", state.text)
+        assertFalse(state.canUndo)
+    }
+
+    @Test
+    fun should_preserveDocumentSelectionAndHistory_whenModeChanges() {
+        val state = CodeEditorState(
+            initialCode = "abc",
+            language = "kotlin",
+            initialConfig = CodeEditorConfig(mode = CodeEditorMode.DISPLAY),
+        )
+        state.setSelection(TextRange(1, 2))
+        assertFalse(state.applyChange(TextChange(3, 0, "d")))
+
+        state.config = state.config.copy(mode = CodeEditorMode.EDITABLE)
+        assertTrue(state.applyChange(TextChange(3, 0, "d")))
+        assertEquals("abcd", state.text)
+        assertEquals(TextRange(1, 2), state.selection)
+
+        state.config = state.config.copy(mode = CodeEditorMode.READ_ONLY)
+        assertFalse(state.applyChange(TextChange(0, 0, "x")))
+        assertEquals("abcd", state.text)
+        assertTrue(state.canUndo)
+
+        state.config = state.config.copy(mode = CodeEditorMode.EDITABLE)
+        state.undo()
+        assertEquals("abc", state.text)
     }
 
     @Test
@@ -369,7 +412,7 @@ class CodeEditorStateTest {
         val readOnly = CodeEditorState(
             initialCode = "abc",
             language = "kotlin",
-            initialConfig = CodeEditorConfig(readOnly = true),
+            initialConfig = CodeEditorConfig(mode = CodeEditorMode.READ_ONLY),
         )
         assertFalse(readOnly.applyChange(TextChange(0, 0, "x")))
         assertEquals("abc", readOnly.text)

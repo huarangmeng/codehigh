@@ -249,7 +249,7 @@ fun EditableCode() {
     )
 
     // state.applyChange(TextChange(0, 0, "// ")) // 单次可撤销编辑
-    // state.config = state.config.copy(softWrap = true, showLineNumbers = true, readOnly = false)
+    // state.config = state.config.copy(softWrap = true, showLineNumbers = true, mode = CodeEditorMode.EDITABLE)
     // state.undo(); state.redo(); state.setSelection(TextRange(0, 4))
     // state.setSearch("fun"); state.nextSearchMatch()
     // state.setDecorations(listOf(CodeDecoration(TextRange(0, 3), CodeDecorationKind.DIAGNOSTIC_WARNING)))
@@ -257,6 +257,8 @@ fun EditableCode() {
 ```
 
 `state.applyChange(change)` 将 `TextChange` 作为单次可撤销编辑应用，并返回是否被接受。`onChange` 会在每次提交的文本变更后回调，包括 `applyChange`、撤销、重做与 `setText`，提供精确变更、结果文档、选区与来源。
+
+`CodeEditorMode.DISPLAY` 表示不可聚焦、不可选择的纯展示视图，不显示光标；`CodeEditorMode.READ_ONLY` 保留焦点、光标、选择、复制与键盘导航，但禁止修改；`CodeEditorMode.EDITABLE` 允许完整编辑。切换 `state.config.mode` 会保留文档、选区和撤销历史，因此可以从纯展示直接过渡到可编辑。
 
 parser 模块同时公开 `CodeDocument`、`TextChange` 与 `CodeHighlightSession`，可供无 Compose 依赖的任意编辑增量高亮使用。编辑能力仍在持续完善中，移动端 IME 与软键盘边界情况属于后续 Phase 1 工作。
 

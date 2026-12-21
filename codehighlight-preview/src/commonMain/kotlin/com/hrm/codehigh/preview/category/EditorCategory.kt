@@ -25,11 +25,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.hrm.codehigh.document.TextChange
 import com.hrm.codehigh.preview.data.SampleCode
 import com.hrm.codehigh.renderer.CodeEditor
 import com.hrm.codehigh.renderer.CodeEditorChange
+import com.hrm.codehigh.renderer.CodeEditorMode
 import com.hrm.codehigh.renderer.rememberCodeEditorState
 
 /**
@@ -80,14 +82,25 @@ internal fun EditorCategory() {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Switch(
-                            checked = state.config.readOnly,
-                            onCheckedChange = { state.config = state.config.copy(readOnly = it) },
-                        )
-                        Text("只读")
-                        Spacer(modifier = Modifier.weight(1f))
-                        TextButton(onClick = state::undo, enabled = state.canUndo) { Text("撤销") }
-                        TextButton(onClick = state::redo, enabled = state.canRedo) { Text("重做") }
+                        Text("模式:")
+                        CodeEditorMode.entries.forEach { mode ->
+                            TextButton(
+                                onClick = { state.config = state.config.copy(mode = mode) },
+                            ) {
+                                Text(
+                                    text = when (mode) {
+                                        CodeEditorMode.DISPLAY -> "纯展示"
+                                        CodeEditorMode.READ_ONLY -> "只读"
+                                        CodeEditorMode.EDITABLE -> "可编辑"
+                                    },
+                                    fontWeight = if (state.config.mode == mode) {
+                                        FontWeight.Bold
+                                    } else {
+                                        FontWeight.Normal
+                                    },
+                                )
+                            }
+                        }
                     }
                     Text(
                         "光标: 第 ${cursor.line + 1} 行, 第 ${cursor.column + 1} 列 · 共 ${state.lineCount} 行",
@@ -98,6 +111,14 @@ internal fun EditorCategory() {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         TextButton(
+                            onClick = state::undo,
+                            enabled = state.canUndo && state.config.mode == CodeEditorMode.EDITABLE,
+                        ) { Text("撤销") }
+                        TextButton(
+                            onClick = state::redo,
+                            enabled = state.canRedo && state.config.mode == CodeEditorMode.EDITABLE,
+                        ) { Text("重做") }
+                        TextButton(
                             onClick = {
                                 state.applyChange(
                                     TextChange(
@@ -107,13 +128,13 @@ internal fun EditorCategory() {
                                     )
                                 )
                             },
-                            enabled = !state.config.readOnly,
+                            enabled = state.config.mode == CodeEditorMode.EDITABLE,
                         ) { Text("applyChange 插入注释") }
-                        Text(
-                            "变更回调: $changeCount 次",
-                            style = MaterialTheme.typography.labelMedium,
-                        )
                     }
+                    Text(
+                        "变更回调: $changeCount 次",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
                     val event = lastChange
                     Text(
                         if (event == null) {

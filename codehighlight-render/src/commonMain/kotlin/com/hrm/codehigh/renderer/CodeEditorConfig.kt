@@ -3,12 +3,37 @@ package com.hrm.codehigh.renderer
 import androidx.compose.runtime.Immutable
 
 /**
+ * Interaction level of a [CodeEditor].
+ *
+ * Switching modes preserves the document, selection and undo history, so an editor can move
+ * between display, read-only and editable states without reloading its content.
+ */
+enum class CodeEditorMode {
+    /**
+     * Non-interactive presentation: the editor cannot receive focus or selection input, hides the
+     * caret and active-line highlight, and only renders highlighted content with scrolling.
+     */
+    DISPLAY,
+
+    /**
+     * Interactive read-only mode: the editor can receive focus, move the caret, select and copy
+     * text, but edit commands are ignored.
+     */
+    READ_ONLY,
+
+    /** Full editing mode with text input, keyboard navigation and undo/redo. */
+    EDITABLE,
+}
+
+/**
  * Editor behaviour and display options shared by [CodeEditor] and [CodeEditorState].
  *
  * @param showLineNumbers Whether to render the line number gutter.
  * @param softWrap Whether long lines wrap to the viewport width. When false the editor scrolls
  *   horizontally.
- * @param readOnly Disables user edits and editor key commands while keeping selection and copying.
+ * @param mode Interaction level. [CodeEditorMode.DISPLAY] hides focus and selection,
+ *   [CodeEditorMode.READ_ONLY] keeps navigation and copying without edits, and
+ *   [CodeEditorMode.EDITABLE] allows edits.
  * @param indentSize Number of spaces inserted per indentation level when [useTabs] is false.
  * @param useTabs Insert tab characters instead of spaces for indentation commands.
  * @param autoIndent Inherit the current line indentation on newline and indent after opening brackets.
@@ -20,7 +45,7 @@ import androidx.compose.runtime.Immutable
 data class CodeEditorConfig(
     val showLineNumbers: Boolean = true,
     val softWrap: Boolean = false,
-    val readOnly: Boolean = false,
+    val mode: CodeEditorMode = CodeEditorMode.EDITABLE,
     val indentSize: Int = 4,
     val useTabs: Boolean = false,
     val autoIndent: Boolean = true,

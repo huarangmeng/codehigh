@@ -82,6 +82,9 @@ class CodeEditorState(
     /** Mutable editor configuration. Updating it recomposes [CodeEditor]. */
     var config by mutableStateOf(initialConfig)
 
+    private val isEditable: Boolean
+        get() = config.mode == CodeEditorMode.EDITABLE
+
     /** Current source text. */
     val text: String get() = documentState.text
 
@@ -161,11 +164,11 @@ class CodeEditorState(
      * to the end of [TextChange.insertedText]. A collapsed caret at a pure insertion point moves
      * after the inserted text.
      *
-     * @return true when [change] was applied; false when the editor is read-only, [change] has an
-     *   invalid range, or it removes and inserts nothing.
+     * @return true when [change] was applied; false when the editor is not
+     *   [CodeEditorMode.EDITABLE], [change] has an invalid range, or it removes and inserts nothing.
      */
     fun applyChange(change: TextChange): Boolean {
-        if (config.readOnly) return false
+        if (!isEditable) return false
         if (!change.isValidFor(text.length)) return false
         if (change.removedLength == 0 && change.insertedText.isEmpty()) return false
         val mapped = mapSelectionThroughChange(change)
@@ -379,7 +382,7 @@ class CodeEditorState(
 
     /** Inserts [inserted] at the current selection as a single undoable edit. */
     fun insertText(inserted: String) {
-        if (config.readOnly || inserted.isEmpty()) return
+        if (!isEditable || inserted.isEmpty()) return
         replaceSelectionInternal(inserted, mergeTyping = false)
     }
 
@@ -387,7 +390,7 @@ class CodeEditorState(
      * Handles typed text from the input proxy, applying newline indentation and bracket assistance.
      */
     fun insertTypedText(typed: String) {
-        if (config.readOnly || typed.isEmpty()) return
+        if (!isEditable || typed.isEmpty()) return
         when {
             typed == "\n" || typed == "\r\n" -> newLine()
             typed.length == 1 && config.autoCloseBrackets && typed[0] == '(' -> insertOpeningBracket('(', ')')
@@ -414,7 +417,7 @@ class CodeEditorState(
 
     /** Inserts a newline at the selection while inheriting the current line indentation. */
     fun newLine() {
-        if (config.readOnly) return
+        if (!isEditable) return
         val range = selection
         val lineIndex = document.offsetToLineColumn(range.min).line
         val lineText = document.lineText(lineIndex)
@@ -433,7 +436,7 @@ class CodeEditorState(
 
     /** Deletes the selection, or one code point before the caret. */
     fun deleteBackward() {
-        if (config.readOnly) return
+        if (!isEditable) return
         val range = selection
         if (!range.collapsed) {
             val change = TextChange(range.min, range.max - range.min, "")
@@ -448,7 +451,7 @@ class CodeEditorState(
 
     /** Deletes the selection, or one code point after the caret. */
     fun deleteForward() {
-        if (config.readOnly) return
+        if (!isEditable) return
         val range = selection
         if (!range.collapsed) {
             val change = TextChange(range.min, range.max - range.min, "")
@@ -463,7 +466,7 @@ class CodeEditorState(
 
     /** Inserts an indentation unit at the cursor or indents selected lines. */
     fun indent() {
-        if (config.readOnly) return
+        if (!isEditable) return
         val range = selection
         val startPosition = document.offsetToLineColumn(range.min)
         var endLine = document.offsetToLineColumn(range.max).line
@@ -492,7 +495,7 @@ class CodeEditorState(
 
     /** Removes one indentation level at the cursor or from selected lines. */
     fun outdent() {
-        if (config.readOnly) return
+        if (!isEditable) return
         val range = selection
         val startLine = document.offsetToLineColumn(range.min).line
         var endLine = document.offsetToLineColumn(range.max).line
@@ -516,7 +519,7 @@ class CodeEditorState(
 
     /** Reverts the most recent edit. */
     fun undo() {
-        if (config.readOnly) return
+        if (!isEditable) return
         val entry = undoStack.removeLastOrNull() ?: return
         redoStack.add(entry)
         applyExplicitChange(entry.inverse, entry.before, CodeEditorChangeOrigin.UNDO)
@@ -524,7 +527,7 @@ class CodeEditorState(
 
     /** Reapplies the most recently reverted edit. */
     fun redo() {
-        if (config.readOnly) return
+        if (!isEditable) return
         val entry = redoStack.removeLastOrNull() ?: return
         undoStack.add(entry)
         applyExplicitChange(entry.forward, entry.after, CodeEditorChangeOrigin.REDO)

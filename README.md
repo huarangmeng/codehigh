@@ -249,7 +249,7 @@ fun EditableCode() {
     )
 
     // state.applyChange(TextChange(0, 0, "// ")) // single undoable edit
-    // state.config = state.config.copy(softWrap = true, showLineNumbers = true, readOnly = false)
+    // state.config = state.config.copy(softWrap = true, showLineNumbers = true, mode = CodeEditorMode.EDITABLE)
     // state.undo(); state.redo(); state.setSelection(TextRange(0, 4))
     // state.setSearch("fun"); state.nextSearchMatch()
     // state.setDecorations(listOf(CodeDecoration(TextRange(0, 3), CodeDecorationKind.DIAGNOSTIC_WARNING)))
@@ -257,6 +257,8 @@ fun EditableCode() {
 ```
 
 `state.applyChange(change)` applies a `TextChange` as a single undoable edit and returns whether it was accepted. `onChange` reports every committed change, including `applyChange`, undo, redo and `setText`, with the exact edit, resulting document, selection and origin.
+
+`CodeEditorMode.DISPLAY` renders a non-focusable, non-selectable view without a caret; `CodeEditorMode.READ_ONLY` keeps focus, caret, selection, copying and keyboard navigation; `CodeEditorMode.EDITABLE` enables edits. Changing `state.config.mode` preserves the document, selection and undo history, so the editor can move from display to editable without reloading.
 
 The parser module also exposes `CodeDocument`, `TextChange` and `CodeHighlightSession` for arbitrary-edit incremental highlighting without Compose. Editor APIs are under active development; mobile IME and soft-keyboard edge cases remain part of Phase 1 follow-up work.
 

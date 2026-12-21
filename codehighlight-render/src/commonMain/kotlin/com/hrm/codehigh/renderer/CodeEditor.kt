@@ -54,6 +54,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -126,6 +127,8 @@ fun CodeEditor(
     val horizontalScrollState = rememberScrollState()
     @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
+    val focusManager = LocalFocusManager.current
+    var previousMode by remember { mutableStateOf(state.config.mode) }
     val currentOnCodeChange by rememberUpdatedState(onCodeChange)
     val currentOnSelectionChange by rememberUpdatedState(onSelectionChange)
     val currentOnChange by rememberUpdatedState(onChange)
@@ -202,10 +205,13 @@ fun CodeEditor(
         }
     }
 
-    LaunchedEffect(autoFocus) {
-        if (autoFocus) {
-            focusRequester.requestFocus()
+    LaunchedEffect(state.config.mode, autoFocus) {
+        val mode = state.config.mode
+        when {
+            mode == CodeEditorMode.DISPLAY -> focusManager.clearFocus()
+            previousMode == CodeEditorMode.DISPLAY || autoFocus -> focusRequester.requestFocus()
         }
+        previousMode = mode
     }
 
     val copyToClipboard: (String) -> Unit = { text ->
@@ -222,13 +228,17 @@ fun CodeEditor(
             .clip(layout.shape)
             .background(colors.syntax.background)
             .onPreviewKeyEvent { event ->
-                handleEditorKeyEvent(
-                    event = event,
-                    state = state,
-                    proxyState = proxyState,
-                    copyToClipboard = copyToClipboard,
-                    readClipboard = readClipboard,
-                )
+                if (state.config.mode == CodeEditorMode.DISPLAY) {
+                    false
+                } else {
+                    handleEditorKeyEvent(
+                        event = event,
+                        state = state,
+                        proxyState = proxyState,
+                        copyToClipboard = copyToClipboard,
+                        readClipboard = readClipboard,
+                    )
+                }
             },
     ) {
         val config = state.config
@@ -341,7 +351,8 @@ fun CodeEditor(
         val cursorWidthPx = with(density) { 2.dp.toPx() }
         val underlineWidthPx = with(density) { 1.5.dp.toPx() }
 
-        LaunchedEffect(state.cursorOffset, metrics, viewportHeightPx) {
+        LaunchedEffect(state.cursorOffset, metrics, viewportHeightPx, config.mode) {
+            if (config.mode == CodeEditorMode.DISPLAY) return@LaunchedEffect
             val cursorLine = state.document.offsetToLineColumn(
                 state.cursorOffset.coerceIn(0, state.text.length)
             ).line
@@ -367,7 +378,8 @@ fun CodeEditor(
                     .size(1.dp)
                     .focusRequester(focusRequester)
                     .onFocusChanged { focusState -> isFocused = focusState.isFocused },
-                readOnly = config.readOnly,
+                enabled = config.mode != CodeEditorMode.DISPLAY,
+                readOnly = config.mode != CodeEditorMode.EDITABLE,
                 textStyle = TextStyle(color = Color.Transparent),
                 cursorBrush = SolidColor(Color.Transparent),
             )
@@ -428,8 +440,10 @@ fun CodeEditor(
                                     metrics,
                                     visibleData,
                                     config.softWrap,
+                                    config.mode,
                                     baseTextStyle,
                                 ) {
+                                    if (config.mode == CodeEditorMode.DISPLAY) return@pointerInput
                                     fun offsetAt(position: Offset): Int {
                                         val line = metrics.lineAtY(position.y)
                                         val document = state.document
@@ -481,7 +495,10 @@ fun CodeEditor(
                                 }
                             }
 
-                            if (isFocused && colors.activeLineBackground.alpha > 0f) {
+                            if (config.mode != CodeEditorMode.DISPLAY &&
+                                isFocused &&
+                                colors.activeLineBackground.alpha > 0f
+                            ) {
                                 val top = metrics.lineTop(cursorLine)
                                 drawRect(
                                     color = colors.activeLineBackground,
@@ -541,7 +558,7 @@ fun CodeEditor(
                                 }
                             }
 
-                            if (!selection.collapsed) {
+                            if (config.mode != CodeEditorMode.DISPLAY && !selection.collapsed) {
                                 for ((line, layoutResult) in visibleData.layouts) {
                                     val lineStart = document.lineStart(line)
                                     val lineLength = document.lineLength(line)
@@ -605,7 +622,7 @@ fun CodeEditor(
                                 }
                             }
 
-                            if (isFocused) {
+                            if (config.mode != CodeEditorMode.DISPLAY && isFocused) {
                                 val cursor = state.cursorOffset.coerceIn(0, state.text.length)
                                 val line = document.offsetToLineColumn(cursor).line
                                 val layoutResult = visibleData.layouts[line]
