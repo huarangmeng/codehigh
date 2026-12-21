@@ -36,7 +36,7 @@ class CodeEditorDesktopTest {
         )
         val editorColors = CodeEditorColors.from(CodeDefaults.lightColors())
         setContent {
-            CodeEditor(
+            CodeBlock(
                 state = state,
                 modifier = Modifier.fillMaxSize().testTag("editor"),
                 colors = editorColors,
@@ -72,7 +72,7 @@ class CodeEditorDesktopTest {
         )
         val editorColors = CodeEditorColors.from(CodeDefaults.lightColors())
         setContent {
-            CodeEditor(
+            CodeBlock(
                 state = state,
                 modifier = Modifier.fillMaxSize().testTag("editor"),
                 colors = editorColors,
@@ -110,7 +110,7 @@ class CodeEditorDesktopTest {
             listOf(CodeDecoration(androidx.compose.ui.text.TextRange(0, 3), CodeDecorationKind.DIAGNOSTIC_ERROR))
         )
         setContent {
-            CodeEditor(
+            CodeBlock(
                 state = state,
                 modifier = Modifier.fillMaxSize().testTag("editor"),
             )
@@ -135,7 +135,7 @@ class CodeEditorDesktopTest {
             initialConfig = CodeEditorConfig(mode = CodeEditorMode.EDITABLE),
         )
         setContent {
-            CodeEditor(
+            CodeBlock(
                 state = state,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -174,7 +174,7 @@ class CodeEditorDesktopTest {
         )
         val events = mutableListOf<CodeEditorChange>()
         setContent {
-            CodeEditor(
+            CodeBlock(
                 state = state,
                 modifier = Modifier.fillMaxSize(),
                 onChange = { events += it },
@@ -206,7 +206,7 @@ class CodeEditorDesktopTest {
             initialConfig = CodeEditorConfig(mode = CodeEditorMode.DISPLAY),
         )
         setContent {
-            CodeEditor(
+            CodeBlock(
                 state = state,
                 modifier = Modifier.fillMaxSize(),
             )

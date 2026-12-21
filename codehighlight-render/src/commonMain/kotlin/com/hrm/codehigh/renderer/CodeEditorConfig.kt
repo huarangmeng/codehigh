@@ -3,7 +3,7 @@ package com.hrm.codehigh.renderer
 import androidx.compose.runtime.Immutable
 
 /**
- * Interaction level of a [CodeEditor].
+ * Interaction level of an interactive [CodeBlock].
  *
  * Switching modes preserves the document, selection and undo history, so an editor can move
  * between display, read-only and editable states without reloading its content.
@@ -26,7 +26,7 @@ enum class CodeEditorMode {
 }
 
 /**
- * Editor behaviour and display options shared by [CodeEditor] and [CodeEditorState].
+ * Editor behaviour and display options shared by interactive [CodeBlock] and [CodeEditorState].
  *
  * @param showLineNumbers Whether to render the line number gutter.
  * @param softWrap Whether long lines wrap to the viewport width. When false the editor scrolls

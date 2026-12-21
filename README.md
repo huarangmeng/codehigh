@@ -223,14 +223,14 @@ fun StreamingCode() {
 
 ### Editable Code Editor (Phase 1 Skeleton)
 
-`CodeEditor` provides an editable, viewport-rendered code surface that shares `CodeColors`, `CodeTypography` and `CodeLayout` with `CodeBlock`. It renders only visible lines, supports line numbers, soft wrap, selection, indentation/bracket helpers, undo/redo, and uses a transparent input proxy for text input. The editor must be given a bounded height.
+`CodeBlock` also provides an interactive overload accepting `CodeEditorState`. It shares `CodeColors`, `CodeTypography` and `CodeLayout` with the static overload, renders only visible lines, supports line numbers, soft wrap, selection, indentation/bracket helpers, undo/redo, and uses a transparent input proxy for text input. The interactive overload must be given a bounded height.
 
 ```kotlin
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.unit.dp
 import com.hrm.codehigh.document.TextChange
-import com.hrm.codehigh.renderer.CodeEditor
+import com.hrm.codehigh.renderer.CodeBlock
 import com.hrm.codehigh.renderer.CodeEditorConfig
 import com.hrm.codehigh.renderer.CodeEditorMode
 import com.hrm.codehigh.renderer.rememberCodeEditorState
@@ -242,7 +242,7 @@ fun EditableCode() {
         language = "kotlin",
         config = CodeEditorConfig(mode = CodeEditorMode.EDITABLE),
     )
-    CodeEditor(
+    CodeBlock(
         state = state,
         modifier = Modifier.fillMaxWidth().height(320.dp),
         onCodeChange = { newCode -> /* host state sync */ },

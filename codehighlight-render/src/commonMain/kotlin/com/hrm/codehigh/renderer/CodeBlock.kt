@@ -48,6 +48,8 @@ import kotlinx.coroutines.delay
  * 代码块渲染组件。
  * 对外公开，支持完整的代码高亮功能。
  *
+ * 这是静态展示重载；需要交互或编辑时使用接收 [CodeEditorState] 的 [CodeBlock] 重载。
+ *
  * @param code 代码字符串
  * @param language 语言标识符（如 "kotlin"、"python"）
  * @param modifier Compose Modifier

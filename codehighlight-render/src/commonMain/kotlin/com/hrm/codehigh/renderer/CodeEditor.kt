@@ -77,11 +77,14 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Self-rendered code editor with viewport line layout, syntax highlighting, line numbers,
- * soft wrap and a transparent input proxy for IME, selection and clipboard integration.
+ * Interactive [CodeBlock] overload backed by [CodeEditorState].
  *
- * The editor must be given a bounded size by the caller (for example via `Modifier.height(...)`
- * or `Modifier.fillMaxSize()`). It only lays out and paints lines intersecting the viewport.
+ * This overload renders only lines intersecting the viewport and supports display, read-only and
+ * editable modes, line numbers, soft wrap, selection and a transparent input proxy for IME and
+ * clipboard integration. The host must provide a bounded size (for example via
+ * `Modifier.height(...)` or `Modifier.fillMaxSize()`).
+ *
+ * Use the `CodeBlock(code = ...)` overload for static, non-interactive code display.
  *
  * ```kotlin
  * val state = rememberCodeEditorState(
@@ -89,7 +92,7 @@ import kotlin.math.roundToInt
  *     language = "kotlin",
  *     config = CodeEditorConfig(mode = CodeEditorMode.EDITABLE),
  * )
- * CodeEditor(
+ * CodeBlock(
  *     state = state,
  *     modifier = Modifier.fillMaxWidth().height(240.dp),
  * )
@@ -98,8 +101,8 @@ import kotlin.math.roundToInt
  * @param state editor state and edit commands.
  * @param modifier size and layout modifier; the editor needs a bounded width and height.
  * @param colors editor overlay and syntax colors.
- * @param typography typography shared with [CodeBlock].
- * @param layout geometry shared with [CodeBlock].
+ * @param typography typography shared with the static [CodeBlock] overload.
+ * @param layout geometry shared with the static [CodeBlock] overload.
  * @param autoFocus requests input focus when the editor enters composition.
  * @param onCodeChange called after the source text changes.
  * @param onSelectionChange called after the selection changes.
@@ -107,7 +110,7 @@ import kotlin.math.roundToInt
  *   including [CodeEditorState.applyChange], undo, redo and [CodeEditorState.setText].
  */
 @Composable
-fun CodeEditor(
+fun CodeBlock(
     state: CodeEditorState,
     modifier: Modifier = Modifier,
     colors: CodeEditorColors = CodeDefaults.editorColors(),

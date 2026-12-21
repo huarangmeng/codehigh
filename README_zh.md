@@ -223,14 +223,14 @@ fun StreamingCode() {
 
 ### 可编辑代码（Phase 1 骨架）
 
-`CodeEditor` 提供可编辑、视口渲染的代码编辑区域，与 `CodeBlock` 共用 `CodeColors`、`CodeTypography` 与 `CodeLayout`。它只布局可见行，支持行号、软换行、选区、缩进/括号辅助、撤销/重做，并通过透明输入代理接收文本输入。宿主需要为编辑器提供有界高度。
+`CodeBlock` 还提供接收 `CodeEditorState` 的交互式重载，与静态重载共用 `CodeColors`、`CodeTypography` 与 `CodeLayout`。它只布局可见行，支持行号、软换行、选区、缩进/括号辅助、撤销/重做，并通过透明输入代理接收文本输入。交互式重载需要宿主提供有界高度。
 
 ```kotlin
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.unit.dp
 import com.hrm.codehigh.document.TextChange
-import com.hrm.codehigh.renderer.CodeEditor
+import com.hrm.codehigh.renderer.CodeBlock
 import com.hrm.codehigh.renderer.CodeEditorConfig
 import com.hrm.codehigh.renderer.CodeEditorMode
 import com.hrm.codehigh.renderer.rememberCodeEditorState
@@ -242,7 +242,7 @@ fun EditableCode() {
         language = "kotlin",
         config = CodeEditorConfig(mode = CodeEditorMode.EDITABLE),
     )
-    CodeEditor(
+    CodeBlock(
         state = state,
         modifier = Modifier.fillMaxWidth().height(320.dp),
         onCodeChange = { newCode -> /* 同步宿主状态 */ },
