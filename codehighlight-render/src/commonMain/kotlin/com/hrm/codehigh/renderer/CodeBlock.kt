@@ -149,7 +149,12 @@ fun CodeBlock(
     val diffMarkerStyle = remember(effectiveTextStyle) {
         effectiveTextStyle.copy(fontWeight = FontWeight.Bold)
     }
-    val layoutCache = remember(colors, typography, density, textMeasurer) { CodeLineLayoutCache() }
+    val layoutCache = remember(colors, typography, density, textMeasurer, visibleLineCount) {
+        CodeLineLayoutCache(
+            maxLineEntries = maxOf(256, visibleLineCount),
+            maxNumberEntries = maxOf(128, visibleLineCount),
+        )
+    }
     val metrics = remember(visibleCode, lineHeightPx, topPaddingPx, bottomPaddingPx) {
         CodeLineMetrics(
             document = CodeDocument(visibleCode),
