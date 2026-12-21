@@ -44,7 +44,7 @@ data class CodeEditorChange(
 )
 
 /**
- * Observable state and edit command layer for interactive [CodeBlock].
+ * Observable state and edit command layer for [CodeEditor].
  *
  * The state owns the source document, selection, undo/redo history and the incremental highlight
  * session. Editor commands are independent from Compose rendering, so they can be driven by the
@@ -56,7 +56,7 @@ data class CodeEditorChange(
  *     language = "kotlin",
  *     config = CodeEditorConfig(mode = CodeEditorMode.EDITABLE),
  * )
- * CodeBlock(state = state, modifier = Modifier.fillMaxWidth())
+ * CodeEditor(state = state, modifier = Modifier.fillMaxWidth())
  * ```
  */
 @Stable
@@ -83,7 +83,7 @@ class CodeEditorState(
     private var searchMatchesState by mutableStateOf(emptyList<TextRange>())
     private var activeSearchMatchIndexState by mutableStateOf(-1)
 
-    /** Mutable editor configuration. Updating it recomposes [CodeBlock]. */
+    /** Mutable editor configuration. Updating it recomposes [CodeEditor]. */
     var config by mutableStateOf(initialConfig)
 
     private val isEditable: Boolean
@@ -870,7 +870,7 @@ class CodeEditorState(
 }
 
 /**
- * Creates and remembers a [CodeEditorState] for an interactive [CodeBlock].
+ * Creates and remembers a [CodeEditorState] for [CodeEditor].
  *
  * The editor defaults to [CodeEditorMode.DISPLAY]; pass [CodeEditorConfig.mode] explicitly to
  * enable read-only interaction or editing.

@@ -4,7 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 
 /**
- * Colors used by interactive [CodeBlock]. Syntax colors come from [syntax]; the remaining fields cover
+ * Colors used by [CodeEditor]. Syntax colors come from [syntax]; the remaining fields cover
  * editor-only overlays such as selection, active line and search matches.
  */
 @Immutable

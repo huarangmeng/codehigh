@@ -29,7 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.hrm.codehigh.document.TextChange
 import com.hrm.codehigh.preview.data.SampleCode
-import com.hrm.codehigh.renderer.CodeBlock
+import com.hrm.codehigh.renderer.CodeEditor
 import com.hrm.codehigh.renderer.CodeEditorChange
 import com.hrm.codehigh.renderer.CodeEditorMode
 import com.hrm.codehigh.renderer.rememberCodeEditorState
@@ -187,7 +187,7 @@ internal fun EditorCategory() {
             Text("视口渲染（仅布局可见行），支持纯展示、只读与编辑模式", style = MaterialTheme.typography.titleMedium)
         }
         item {
-            CodeBlock(
+            CodeEditor(
                 state = state,
                 modifier = Modifier
                     .fillMaxWidth()
