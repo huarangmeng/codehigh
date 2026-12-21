@@ -4,10 +4,12 @@ import com.hrm.codehigh.document.CodeDocument
 import kotlin.math.abs
 
 /**
- * Lightweight line height map for the editor viewport. Off-screen lines use an estimated height;
- * visible lines replace estimates with measured heights as they enter the viewport.
+ * Shared line height map for code surfaces.
+ *
+ * In viewport mode, off-screen lines use estimated heights and visible lines replace estimates with
+ * measured heights. In static intrinsic-height mode, all lines keep the fixed measured line height.
  */
-internal class EditorLayoutMetrics(
+internal class CodeLineMetrics(
     val document: CodeDocument,
     val softWrap: Boolean,
     val wrapWidthPx: Float,

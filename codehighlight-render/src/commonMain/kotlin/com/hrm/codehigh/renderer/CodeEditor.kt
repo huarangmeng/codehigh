@@ -40,7 +40,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -57,23 +56,17 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import com.hrm.codehigh.ast.TokenType
 import com.hrm.codehigh.stream.LineHighlight
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -274,7 +267,7 @@ fun CodeBlock(
             topPaddingPx,
             bottomPaddingPx,
         ) {
-            EditorLayoutMetrics(
+            CodeLineMetrics(
                 document = state.document,
                 softWrap = config.softWrap,
                 wrapWidthPx = wrapWidthPx,
@@ -304,9 +297,10 @@ fun CodeBlock(
             config.softWrap,
             wrapWidthPx,
             lineNumberStyle,
+            density,
             textMeasurer,
         ) {
-            EditorLineLayoutCache()
+            CodeLineLayoutCache()
         }
 
         val visibleData = remember(
@@ -413,13 +407,13 @@ fun CodeBlock(
                                 )
                             }
                             for ((line, numberLayout) in visibleData.lineNumberLayouts) {
-                                val lineTop = metrics.lineTop(line)
-                                val textX = (numberWidthPx - lineNumberPaddingPx - numberLayout.size.width)
-                                    .coerceAtLeast(0f)
-                                val firstRowHeight = max(metrics.baseLineHeightPx, numberLayout.size.height.toFloat())
-                                val textY = lineTop + ((firstRowHeight - numberLayout.size.height) / 2f)
-                                    .coerceAtLeast(0f)
-                                drawText(numberLayout, topLeft = Offset(textX, textY))
+                                drawCodeLineNumber(
+                                    layout = numberLayout,
+                                    lineTop = metrics.lineTop(line),
+                                    numberWidthPx = numberWidthPx,
+                                    lineNumberPaddingPx = lineNumberPaddingPx,
+                                    baseLineHeightPx = metrics.baseLineHeightPx,
+                                )
                             }
                         }
                     }
@@ -525,7 +519,7 @@ fun CodeBlock(
                                     val localEnd = (minOf(match.max, lineEnd) - lineStart)
                                         .coerceIn(0, lineLength)
                                     if (localStart < localEnd) {
-                                        drawRangeHighlight(
+                                        drawCodeRangeHighlight(
                                             layoutResult = layoutResult,
                                             localStart = localStart,
                                             localEnd = localEnd,
@@ -550,7 +544,7 @@ fun CodeBlock(
                                     val localEnd = (minOf(decoration.range.max, lineEnd) - lineStart)
                                         .coerceIn(0, lineLength)
                                     if (localStart < localEnd) {
-                                        drawRangeHighlight(
+                                        drawCodeRangeHighlight(
                                             layoutResult = layoutResult,
                                             localStart = localStart,
                                             localEnd = localEnd,
@@ -614,7 +608,7 @@ fun CodeBlock(
                                         .coerceIn(0, document.lineLength(line))
                                     val localEnd = (minOf(decoration.range.max, lineEnd) - lineStart)
                                         .coerceIn(0, document.lineLength(line))
-                                    drawRangeUnderline(
+                                    drawCodeRangeUnderline(
                                         layoutResult = layoutResult,
                                         localStart = localStart,
                                         localEnd = localEnd,
@@ -665,7 +659,7 @@ private fun measureVisibleLines(
     range: IntRange,
     document: com.hrm.codehigh.document.CodeDocument,
     snapshotLines: List<LineHighlight>,
-    metrics: EditorLayoutMetrics,
+    metrics: CodeLineMetrics,
     colors: CodeColors,
     baseTextStyle: TextStyle,
     textMeasurer: TextMeasurer,
@@ -674,189 +668,36 @@ private fun measureVisibleLines(
     showLineNumbers: Boolean,
     startLine: Int,
     lineNumberStyle: TextStyle,
-    layoutCache: EditorLineLayoutCache,
+    layoutCache: CodeLineLayoutCache,
 ): VisibleEditorLines {
     val layouts = LinkedHashMap<Int, TextLayoutResult>()
     val lineNumbers = LinkedHashMap<Int, TextLayoutResult>()
     val heightUpdates = ArrayList<Pair<Int, Float>>(range.count())
-    val constraints = if (softWrap) {
-        Constraints(maxWidth = wrapWidthPx.roundToInt().coerceAtLeast(1))
-    } else {
-        Constraints()
-    }
     for (line in range) {
         val lineText = document.lineText(line)
         val highlight = snapshotLines.getOrNull(line)
-        val layout = layoutCache.getLine(lineText, highlight) ?: run {
-            val annotated = buildEditorLineAnnotatedString(
-                lineText = lineText,
-                highlight = highlight,
-                colors = colors,
-            )
-            val measured = textMeasurer.measure(
-                text = annotated,
-                style = baseTextStyle,
-                softWrap = softWrap,
-                constraints = constraints,
-                skipCache = false,
-            )
-            layoutCache.putLine(lineText, highlight, measured)
-            measured
-        }
+        val layout = layoutCache.measureLine(
+            lineText = lineText,
+            highlight = highlight,
+            colors = colors,
+            baseTextStyle = baseTextStyle,
+            textMeasurer = textMeasurer,
+            softWrap = softWrap,
+            wrapWidthPx = wrapWidthPx,
+        )
         layouts[line] = layout
         heightUpdates.add(line to max(layout.size.height.toFloat(), metrics.baseLineHeightPx))
         if (showLineNumbers) {
             val label = (startLine + line).toString()
-            lineNumbers[line] = layoutCache.getLineNumber(label) ?: run {
-                val measured = textMeasurer.measure(
-                    text = label,
-                    style = lineNumberStyle,
-                    softWrap = false,
-                    skipCache = false,
-                )
-                layoutCache.putLineNumber(label, measured)
-                measured
-            }
+            lineNumbers[line] = layoutCache.measureLabel(
+                label = label,
+                style = lineNumberStyle,
+                textMeasurer = textMeasurer,
+            )
         }
     }
     metrics.updateLineHeights(heightUpdates)
     return VisibleEditorLines(layouts = layouts, lineNumberLayouts = lineNumbers)
-}
-
-private fun buildEditorLineAnnotatedString(
-    lineText: String,
-    highlight: LineHighlight?,
-    colors: CodeColors,
-): AnnotatedString {
-    if (lineText.isEmpty()) return AnnotatedString("")
-    val tokens = highlight?.tokens.orEmpty()
-    if (tokens.isEmpty()) return AnnotatedString(lineText)
-    return buildAnnotatedString {
-        var cursor = 0
-        for (token in tokens) {
-            val start = token.range.first.coerceIn(0, lineText.length)
-            val end = (token.range.last + 1).coerceIn(start, lineText.length)
-            if (end <= cursor) continue
-            if (start > cursor) {
-                append(lineText.substring(cursor, start))
-            }
-            val segmentStart = maxOf(start, cursor)
-            if (segmentStart < end) {
-                pushStyle(
-                    SpanStyle(
-                        color = colors.colorFor(token.type),
-                        fontWeight = if (token.type == TokenType.KEYWORD) {
-                            FontWeight.Bold
-                        } else {
-                            FontWeight.Normal
-                        },
-                        fontStyle = if (token.type == TokenType.COMMENT) {
-                            FontStyle.Italic
-                        } else {
-                            FontStyle.Normal
-                        },
-                    )
-                )
-                append(lineText.substring(segmentStart, end))
-                pop()
-                cursor = end
-            }
-        }
-        if (cursor < lineText.length) {
-            append(lineText.substring(cursor))
-        }
-    }
-}
-
-private fun searchMatchesOnLine(
-    matches: List<TextRange>,
-    lineStart: Int,
-    lineEnd: Int,
-): List<TextRange> {
-    if (matches.isEmpty() || lineStart >= lineEnd) return emptyList()
-    var low = 0
-    var high = matches.lastIndex
-    var first = matches.size
-    while (low <= high) {
-        val mid = (low + high) ushr 1
-        if (matches[mid].max > lineStart) {
-            first = mid
-            high = mid - 1
-        } else {
-            low = mid + 1
-        }
-    }
-    if (first == matches.size) return emptyList()
-    val result = ArrayList<TextRange>()
-    var index = first
-    while (index < matches.size && matches[index].min < lineEnd) {
-        result.add(matches[index])
-        index++
-    }
-    return result
-}
-
-private fun decorationsOnLine(
-    decorations: List<CodeDecoration>,
-    lineStart: Int,
-    lineEnd: Int,
-): List<CodeDecoration> {
-    if (decorations.isEmpty() || lineStart >= lineEnd) return emptyList()
-    val result = ArrayList<CodeDecoration>()
-    for (decoration in decorations) {
-        if (decoration.range.min >= lineEnd) break
-        if (decoration.range.max > lineStart) {
-            result.add(decoration)
-        }
-    }
-    return result
-}
-
-private fun DrawScope.drawRangeHighlight(
-    layoutResult: TextLayoutResult,
-    localStart: Int,
-    localEnd: Int,
-    top: Float,
-    leftPadding: Float,
-    color: Color,
-) {
-    if (localStart >= localEnd) return
-    val path = layoutResult.getPathForRange(localStart, localEnd)
-    translate(left = leftPadding, top = top) {
-        drawPath(path, color = color)
-    }
-}
-
-private fun DrawScope.drawRangeUnderline(
-    layoutResult: TextLayoutResult,
-    localStart: Int,
-    localEnd: Int,
-    top: Float,
-    leftPadding: Float,
-    color: Color,
-    strokeWidth: Float,
-) {
-    if (localStart >= localEnd) return
-    val textLength = layoutResult.layoutInput.text.length
-    val safeStart = localStart.coerceIn(0, textLength)
-    val safeEnd = localEnd.coerceIn(safeStart, textLength)
-    if (safeStart >= safeEnd) return
-    val startLine = layoutResult.getLineForOffset(safeStart)
-    val endLine = layoutResult.getLineForOffset((safeEnd - 1).coerceAtLeast(safeStart))
-    for (line in startLine..endLine) {
-        val visualStart = max(safeStart, layoutResult.getLineStart(line))
-        val visualEnd = min(safeEnd, layoutResult.getLineEnd(line))
-        if (visualEnd <= visualStart) continue
-        val startX = layoutResult.getHorizontalPosition(visualStart, usePrimaryDirection = true)
-        val endX = layoutResult.getHorizontalPosition(visualEnd, usePrimaryDirection = true)
-        val y = top + layoutResult.getLineBottom(line) - strokeWidth
-        drawLine(
-            color = color,
-            start = Offset(leftPadding + startX, y),
-            end = Offset(leftPadding + endX, y),
-            strokeWidth = strokeWidth,
-        )
-    }
 }
 
 private fun handleEditorKeyEvent(

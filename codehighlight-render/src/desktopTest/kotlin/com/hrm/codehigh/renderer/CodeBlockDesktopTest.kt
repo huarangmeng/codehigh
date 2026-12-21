@@ -1,19 +1,25 @@
 package com.hrm.codehigh.renderer
 
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runSkikoComposeUiTest
+import com.hrm.codehigh.ast.CodeToken
+import com.hrm.codehigh.ast.TokenType
 import com.hrm.codehigh.i18n.Strings
 import kotlin.math.abs
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
@@ -58,5 +64,30 @@ class CodeBlockDesktopTest {
 
         onNodeWithText(Strings.collapse()).performClick()
         onNodeWithText("val third = \"native\"").assertDoesNotExist()
+    }
+
+    @Test
+    fun should_deliverTokenClick_whenStaticCodeBlockClicked() = runSkikoComposeUiTest(
+        size = Size(512f, 256f),
+    ) {
+        var clicked: CodeToken? = null
+        setContent {
+            CodeBlock(
+                code = "fun main() {}",
+                language = "kotlin",
+                modifier = Modifier.testTag("code"),
+                showCopyButton = false,
+                onTokenClick = { clicked = it },
+            )
+        }
+        waitForIdle()
+
+        onNodeWithText("fun main() {}").performTouchInput {
+            click(Offset(width * 0.12f, height / 2f))
+        }
+        waitForIdle()
+
+        assertEquals(TokenType.KEYWORD, clicked?.type)
+        assertEquals("fun", clicked?.text)
     }
 }

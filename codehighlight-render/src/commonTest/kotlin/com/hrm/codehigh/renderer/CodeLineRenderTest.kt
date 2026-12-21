@@ -38,4 +38,61 @@ class CodeLineRenderTest {
         assertEquals(CodeLineKind.DIFF_ADDED, resolveLineKind(3, "+new line", "diff", emptySet()))
         assertEquals(CodeLineKind.NORMAL, resolveLineKind(4, " unchanged", "diff", emptySet()))
     }
+
+    @Test
+    fun should_splitMultilineTokensIntoLineLocalHighlights_when_buildingSnapshots() {
+        val code = "val a = 1\n/* comment\nstill */\nval b = 2"
+        val commentStart = code.indexOf("/*")
+        val commentEnd = code.indexOf("*/") + 1
+        val snapshots = buildCodeLineSnapshots(
+            sourceLines = code.split("\n"),
+            tokens = listOf(
+                CodeToken(
+                    type = TokenType.COMMENT,
+                    text = code.substring(commentStart, commentEnd + 1),
+                    range = commentStart..commentEnd,
+                )
+            ),
+        )
+
+        assertEquals(4, snapshots.size)
+        val firstCommentLine = snapshots[1].highlight!!
+        assertEquals("/* comment", firstCommentLine.tokens.single().text)
+        assertEquals(0..9, firstCommentLine.tokens.single().range)
+        assertEquals(false, firstCommentLine.continuesFromPrevious)
+        assertEquals(true, firstCommentLine.continuesToNext)
+
+        val secondCommentLine = snapshots[2].highlight!!
+        assertEquals("still */", secondCommentLine.tokens.single().text)
+        assertEquals(0..7, secondCommentLine.tokens.single().range)
+        assertEquals(true, secondCommentLine.continuesFromPrevious)
+        assertEquals(false, secondCommentLine.continuesToNext)
+        assertEquals(emptyList(), snapshots[0].highlight!!.tokens)
+        assertEquals(emptyList(), snapshots[3].highlight!!.tokens)
+    }
+
+    @Test
+    fun should_resolveLineKinds_when_buildingSnapshots() {
+        val snapshots = buildCodeLineSnapshots(
+            sourceLines = listOf(
+                "diff --git a/a.kt b/a.kt",
+                "@@ -1,2 +1,2 @@",
+                "-old line",
+                "+new line",
+                " unchanged",
+            ),
+            tokens = emptyList(),
+            language = "diff",
+        )
+        assertEquals(
+            listOf(
+                CodeLineKind.DIFF_META_HEADER,
+                CodeLineKind.DIFF_META_HUNK,
+                CodeLineKind.DIFF_REMOVED,
+                CodeLineKind.DIFF_ADDED,
+                CodeLineKind.NORMAL,
+            ),
+            snapshots.map { it.kind },
+        )
+    }
 }

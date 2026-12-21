@@ -1,15 +1,25 @@
 package com.hrm.codehigh.renderer
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -18,29 +28,33 @@ import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.foundation.layout.calculateStartPadding
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.hrm.codehigh.i18n.Strings
 import com.hrm.codehigh.ast.CodeToken
+import com.hrm.codehigh.document.CodeDocument
+import com.hrm.codehigh.i18n.Strings
 import com.hrm.codehigh.stream.IncrementalHighlighter
 import kotlinx.coroutines.delay
 
@@ -83,7 +97,7 @@ fun CodeBlock(
     val highlighter = remember(language) { IncrementalHighlighter() }
 
     var isExpanded by remember { mutableStateOf(false) }
-    val lines = code.split("\n")
+    val lines = remember(code) { code.split("\n") }
     val totalLines = lines.size
     val isCollapsible = maxVisibleLines != null && totalLines > maxVisibleLines
     val visibleLineCount = when {
@@ -91,29 +105,18 @@ fun CodeBlock(
         else -> maxVisibleLines // isCollapsible 为 true 时 maxVisibleLines 一定非空
     }
 
-    val visibleLines = lines.take(visibleLineCount)
-    val visibleCode = visibleLines.joinToString("\n")
-    val lineOffsets = remember(visibleLines) {
-        var offset = 0
-        IntArray(visibleLines.size) { index -> offset.also { offset += visibleLines[index].length + 1 } }
-    }
+    val visibleLines = remember(lines, visibleLineCount) { lines.take(visibleLineCount) }
+    val visibleCode = remember(visibleLines) { visibleLines.joinToString("\n") }
     val visibleAst = remember(visibleCode, language) { highlighter.update(visibleCode, language) }
-    val lineHighlights = remember(visibleAst, colors, language, highlightedLines, visibleLineCount) {
-        buildLineRenders(
+    val snapshots = remember(visibleLines, visibleAst, language, highlightedLines) {
+        buildCodeLineSnapshots(
             sourceLines = visibleLines,
             tokens = visibleAst.tokens,
-            colors = colors,
             language = language,
             highlightedLines = highlightedLines,
         )
     }
-    val fallbackToPlainLines = remember(lineHighlights, visibleLines) {
-        visibleLines.isNotEmpty() && (
-            lineHighlights.isEmpty() ||
-                lineHighlights.size < visibleLines.size ||
-                lineHighlights.all { it.text.text.isBlank() }
-            )
-    }
+
     val showToolbar = title.isNotBlank() || language.isNotBlank() || showCopyButton
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
@@ -122,12 +125,148 @@ fun CodeBlock(
     val dimensions = remember(visibleCode, language, title, showCopyButton, typography, layout, density, textMeasurer) {
         measureCodeBlockSize(visibleCode, language, title, showCopyButton, typography, layout, density, textMeasurer)
     }
-    val codeLineHeightDp = with(density) { dimensions.lineHeight.toDp() }
-    val lineNumberStyle = effectiveTextStyle.copy(
-        color = colors.lineNumber,
-        textAlign = androidx.compose.ui.text.style.TextAlign.End,
-    )
-    val diffMarkerStyle = effectiveTextStyle.copy(fontWeight = FontWeight.Bold)
+    val lineHeightPx = dimensions.lineHeight
+    val topPaddingPx = with(density) { layout.contentPadding.calculateTopPadding().toPx() }
+    val bottomPaddingPx = with(density) { layout.contentPadding.calculateBottomPadding().toPx() }
+    val startPaddingPx = with(density) {
+        layout.contentPadding.calculateStartPadding(layoutDirection).toPx()
+    }
+    val endPaddingPx = with(density) {
+        layout.contentPadding.calculateEndPadding(layoutDirection).toPx()
+    }
+    val numberWidthPx = with(density) { layout.lineNumberWidth.toPx() }
+    val dividerWidthPx = with(density) { layout.lineNumberDividerWidth.toPx() }
+    val lineNumberPaddingPx = with(density) { layout.lineNumberPadding.toPx() }
+    val gutterWidthPx = if (showLineNumbers) numberWidthPx + dividerWidthPx else 0f
+    val markerPaddingPx = with(density) { 6.dp.toPx() }
+    val markerSpacingPx = with(density) { 8.dp.toPx() }
+    val cursorWidthPx = with(density) { 2.dp.toPx() }
+    val cursorHeightPx = with(density) { 16.dp.toPx() }
+
+    val lineNumberStyle = remember(effectiveTextStyle, colors.lineNumber) {
+        effectiveTextStyle.copy(color = colors.lineNumber, textAlign = TextAlign.End)
+    }
+    val diffMarkerStyle = remember(effectiveTextStyle) {
+        effectiveTextStyle.copy(fontWeight = FontWeight.Bold)
+    }
+    val layoutCache = remember(colors, typography, density, textMeasurer) { CodeLineLayoutCache() }
+    val metrics = remember(visibleCode, lineHeightPx, topPaddingPx, bottomPaddingPx) {
+        CodeLineMetrics(
+            document = CodeDocument(visibleCode),
+            softWrap = false,
+            wrapWidthPx = 1f,
+            baseLineHeightPx = lineHeightPx,
+            charWidthPx = 1f,
+            topPaddingPx = topPaddingPx,
+            bottomPaddingPx = bottomPaddingPx,
+        )
+    }
+
+    val measuredCode = remember(
+        snapshots,
+        colors,
+        effectiveTextStyle,
+        textMeasurer,
+        showLineNumbers,
+        startLine,
+        lineNumberStyle,
+        diffMarkerStyle,
+        layoutCache,
+        density,
+    ) {
+        val measuredLines = ArrayList<StaticMeasuredLine>(snapshots.size)
+        val lineNumberLayouts = ArrayList<TextLayoutResult?>(snapshots.size)
+        val lineOffsets = IntArray(snapshots.size)
+        var offset = 0
+        var maxCodeWidth = 0f
+        for (index in snapshots.indices) {
+            val snapshot = snapshots[index]
+            lineOffsets[index] = offset
+            offset += snapshot.text.length + 1
+            val lineStyle = effectiveTextStyle.copy(
+                color = colors.textColorForLine(snapshot.kind),
+                fontWeight = if (snapshot.kind == CodeLineKind.DIFF_META_HEADER ||
+                    snapshot.kind == CodeLineKind.DIFF_META_HUNK
+                ) {
+                    FontWeight.SemiBold
+                } else {
+                    effectiveTextStyle.fontWeight
+                },
+            )
+            val lineLayout = layoutCache.measureLine(
+                lineText = snapshot.text,
+                highlight = snapshot.highlight,
+                colors = colors,
+                baseTextStyle = lineStyle,
+                textMeasurer = textMeasurer,
+                softWrap = false,
+                wrapWidthPx = 0f,
+                styleKey = snapshot.kind,
+            )
+            val marker = diffMarkerForLine(snapshot.kind)
+            val markerLayout = marker?.let {
+                layoutCache.measureLabel(
+                    label = it,
+                    style = diffMarkerStyle.copy(color = colors.diffMarkerColorForLine(snapshot.kind)),
+                    textMeasurer = textMeasurer,
+                )
+            }
+            val markerOffsetPx = if (markerLayout != null) {
+                markerLayout.size.width + markerPaddingPx * 2f + markerSpacingPx
+            } else {
+                0f
+            }
+            measuredLines.add(
+                StaticMeasuredLine(
+                    snapshot = snapshot,
+                    layout = lineLayout,
+                    markerLayout = markerLayout,
+                    markerOffsetPx = markerOffsetPx,
+                )
+            )
+            maxCodeWidth = maxOf(maxCodeWidth, markerOffsetPx + lineLayout.size.width.toFloat())
+            lineNumberLayouts.add(
+                if (showLineNumbers) {
+                    layoutCache.measureLabel(
+                        label = (startLine + index).toString(),
+                        style = lineNumberStyle,
+                        textMeasurer = textMeasurer,
+                    )
+                } else {
+                    null
+                }
+            )
+        }
+        StaticMeasuredCode(
+            lines = measuredLines,
+            lineNumberLayouts = lineNumberLayouts,
+            lineOffsets = lineOffsets,
+            maxContentWidthPx = maxCodeWidth,
+        )
+    }
+
+    val contentWidthPx = gutterWidthPx + startPaddingPx + measuredCode.maxContentWidthPx + endPaddingPx
+    val contentHeightPx = metrics.totalHeightPx
+    val contentWidthDp = with(density) { contentWidthPx.toDp() }
+    val contentHeightDp = with(density) { contentHeightPx.toDp() }
+    val codeLineHeightDp = with(density) { lineHeightPx.toDp() }
+    val topPaddingDp = with(density) { topPaddingPx.toDp() }
+
+    val cursorAlpha = if (isStreaming) {
+        val transition = rememberInfiniteTransition(label = "codeBlockCursor")
+        val alpha by transition.animateFloat(
+            initialValue = 1f,
+            targetValue = 0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 500, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "codeBlockCursorAlpha",
+        )
+        alpha
+    } else {
+        0f
+    }
 
     Column(
         modifier = modifier
@@ -158,100 +297,151 @@ fun CodeBlock(
             }
         }
 
-        // 代码内容区域（逐行渲染，行号与代码行严格对齐）
         val horizontalScrollState = rememberScrollState()
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(horizontalScrollState)
         ) {
-            Column(
-                modifier = Modifier.padding(top = layout.contentPadding.calculateTopPadding(), bottom = layout.contentPadding.calculateBottomPadding())
+            Box(
+                modifier = Modifier
+                    .width(contentWidthDp)
+                    .height(contentHeightDp)
             ) {
-                val renderedLines = if (fallbackToPlainLines) {
-                    visibleLines.map { line ->
-                        CodeLineRender(
-                            kind = CodeLineKind.NORMAL,
-                            text = AnnotatedString(line),
+                Canvas(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .then(
+                            if (onTokenClick == null) {
+                                Modifier
+                            } else {
+                                Modifier.pointerInput(
+                                    measuredCode,
+                                    visibleAst,
+                                    metrics,
+                                    gutterWidthPx,
+                                    startPaddingPx,
+                                    lineHeightPx,
+                                ) {
+                                    detectTapGestures { position ->
+                                        val contentTop = metrics.lineTop(0)
+                                        val contentBottom = contentTop + metrics.lineCount * lineHeightPx
+                                        if (position.y < contentTop || position.y > contentBottom) {
+                                            return@detectTapGestures
+                                        }
+                                        val line = metrics.lineAtY(position.y)
+                                        val measuredLine = measuredCode.lines.getOrNull(line)
+                                            ?: return@detectTapGestures
+                                        val codeLeft = gutterWidthPx + startPaddingPx + measuredLine.markerOffsetPx
+                                        val localX = position.x - codeLeft
+                                        if (localX < 0f || localX > measuredLine.layout.size.width) {
+                                            return@detectTapGestures
+                                        }
+                                        val textTop = metrics.lineTop(line) +
+                                            ((lineHeightPx - measuredLine.layout.size.height) / 2f)
+                                                .coerceAtLeast(0f)
+                                        val localOffset = measuredLine.layout.getOffsetForPosition(
+                                            Offset(localX, position.y - textTop)
+                                        )
+                                        val absoluteOffset = measuredCode.lineOffsets[line] + localOffset
+                                        val token = visibleAst.tokens.firstOrNull { absoluteOffset in it.range }
+                                            ?: return@detectTapGestures
+                                        currentOnTokenClick?.invoke(token)
+                                    }
+                                }
+                            }
+                        )
+                ) {
+                    for (index in measuredCode.lines.indices) {
+                        val line = measuredCode.lines[index]
+                        val background = colors.backgroundForLine(line.snapshot.kind)
+                        if (background.alpha > 0f) {
+                            val top = metrics.lineTop(index)
+                            drawRect(
+                                color = background,
+                                topLeft = Offset(gutterWidthPx, top),
+                                size = Size(contentWidthPx - gutterWidthPx, lineHeightPx),
+                            )
+                        }
+                    }
+
+                    if (showLineNumbers) {
+                        if (dividerWidthPx > 0f) {
+                            drawRect(
+                                color = colors.lineNumberDivider,
+                                topLeft = Offset(numberWidthPx, metrics.lineTop(0)),
+                                size = Size(dividerWidthPx, lineHeightPx * measuredCode.lines.size),
+                            )
+                        }
+                        measuredCode.lineNumberLayouts.forEachIndexed { index, layout ->
+                            if (layout != null) {
+                                drawCodeLineNumber(
+                                    layout = layout,
+                                    lineTop = metrics.lineTop(index),
+                                    numberWidthPx = numberWidthPx,
+                                    lineNumberPaddingPx = lineNumberPaddingPx,
+                                    baseLineHeightPx = lineHeightPx,
+                                )
+                            }
+                        }
+                    }
+
+                    val codeAreaLeft = gutterWidthPx + startPaddingPx
+                    for (index in measuredCode.lines.indices) {
+                        val line = measuredCode.lines[index]
+                        val top = metrics.lineTop(index)
+                        val marker = line.markerLayout
+                        if (marker != null) {
+                            val markerTop = top + ((lineHeightPx - marker.size.height) / 2f)
+                                .coerceAtLeast(0f)
+                            val markerBackground = colors.diffMarkerBackgroundForLine(line.snapshot.kind)
+                            if (markerBackground.alpha > 0f) {
+                                drawRect(
+                                    color = markerBackground,
+                                    topLeft = Offset(codeAreaLeft, markerTop),
+                                    size = Size(
+                                        marker.size.width + markerPaddingPx * 2f,
+                                        marker.size.height.toFloat(),
+                                    ),
+                                )
+                            }
+                            drawText(
+                                textLayoutResult = marker,
+                                topLeft = Offset(codeAreaLeft + markerPaddingPx, markerTop),
+                            )
+                        }
+                        val textTop = top + ((lineHeightPx - line.layout.size.height) / 2f)
+                            .coerceAtLeast(0f)
+                        drawText(
+                            textLayoutResult = line.layout,
+                            topLeft = Offset(codeAreaLeft + line.markerOffsetPx, textTop),
                         )
                     }
-                } else {
-                    lineHighlights
-                }
-                renderedLines.forEachIndexed { index, lineRender ->
-                    key(index) {
-                        val isLastLine = index == renderedLines.lastIndex
-                        val diffMarker = diffMarkerForLine(lineRender.kind)
-                        val rawLine = visibleLines.getOrElse(index) { "" }
-                        val displayText = if (lineRender.text.text.isEmpty() && rawLine.isNotEmpty()) {
-                            AnnotatedString(rawLine)
-                        } else {
-                            lineRender.text
-                        }
-                        Row(
-                            modifier = Modifier.height(codeLineHeightDp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (showLineNumbers) {
-                                DisableSelection {
-                                    BasicText(
-                                        text = (startLine + index).toString(),
-                                        style = lineNumberStyle,
-                                        modifier = Modifier
-                                            .width(layout.lineNumberWidth)
-                                            .padding(end = layout.lineNumberPadding),
-                                        maxLines = 1
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .width(layout.lineNumberDividerWidth)
-                                            .height(codeLineHeightDp)
-                                            .background(
-                                                colors.lineNumberDivider
-                                            )
-                                    )
-                                }
-                            }
 
-                            Row(
-                                modifier = Modifier
-                                    .background(colors.backgroundForLine(lineRender.kind))
-                                    .padding(start = layout.contentPadding.calculateStartPadding(layoutDirection), end = layout.contentPadding.calculateEndPadding(layoutDirection)),
-                                verticalAlignment = Alignment.Bottom
-                            ) {
-                                if (diffMarker != null) {
-                                    BasicText(
-                                        text = diffMarker,
-                                        style = diffMarkerStyle.copy(
-                                            color = colors.diffMarkerColorForLine(lineRender.kind)
-                                        ),
-                                        modifier = Modifier
-                                            .background(colors.diffMarkerBackgroundForLine(lineRender.kind))
-                                            .padding(horizontal = 6.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                }
-                                var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
-                                BasicText(
-                                    text = displayText,
-                                    onTextLayout = { textLayout = it },
-                                    modifier = if (onTokenClick == null) Modifier else Modifier.pointerInput(displayText, lineOffsets[index], visibleAst.tokens) {
-                                        detectTapGestures { point ->
-                                            val offset = textLayout?.getOffsetForPosition(point) ?: return@detectTapGestures
-                                            visibleAst.tokens.firstOrNull { lineOffsets[index] + offset in it.range }
-                                                ?.let { currentOnTokenClick?.invoke(it) }
-                                        }
-                                    },
-                                    style = effectiveTextStyle.copy(color = colors.textColorForLine(lineRender.kind), fontWeight = if (lineRender.kind == CodeLineKind.DIFF_META_HEADER || lineRender.kind == CodeLineKind.DIFF_META_HUNK) FontWeight.SemiBold else effectiveTextStyle.fontWeight)
-                                )
-                                if (isLastLine) {
-                                    StreamingCursor(
-                                        isStreaming = isStreaming,
-                                        color = colors.text,
-                                    )
-                                }
-                            }
-                        }
+                    if (isStreaming && cursorAlpha > 0f && measuredCode.lines.isNotEmpty()) {
+                        val lastIndex = measuredCode.lines.lastIndex
+                        val line = measuredCode.lines[lastIndex]
+                        val cursorRect = line.layout.getCursorRect(line.snapshot.text.length)
+                        val codeLeft = codeAreaLeft + line.markerOffsetPx
+                        val top = metrics.lineTop(lastIndex) +
+                            (lineHeightPx - cursorHeightPx).coerceAtLeast(0f)
+                        drawRect(
+                            color = colors.text.copy(alpha = cursorAlpha),
+                            topLeft = Offset(codeLeft + cursorRect.left, top),
+                            size = Size(cursorWidthPx, cursorHeightPx),
+                        )
+                    }
+                }
+
+                Column(modifier = Modifier.matchParentSize()) {
+                    Spacer(modifier = Modifier.height(topPaddingDp))
+                    visibleLines.forEach { line ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(codeLineHeightDp)
+                                .clearAndSetSemantics { text = AnnotatedString(line) }
+                        )
                     }
                 }
             }
@@ -272,6 +462,20 @@ fun CodeBlock(
     }
 }
 
+private data class StaticMeasuredLine(
+    val snapshot: CodeLineSnapshot,
+    val layout: TextLayoutResult,
+    val markerLayout: TextLayoutResult?,
+    val markerOffsetPx: Float,
+)
+
+private data class StaticMeasuredCode(
+    val lines: List<StaticMeasuredLine>,
+    val lineNumberLayouts: List<TextLayoutResult?>,
+    val lineOffsets: IntArray,
+    val maxContentWidthPx: Float,
+)
+
 private fun diffMarkerForLine(kind: CodeLineKind): String? = when (kind) {
     CodeLineKind.DIFF_ADDED -> "+"
     CodeLineKind.DIFF_REMOVED -> "-"
@@ -285,7 +489,7 @@ private fun CodeColors.diffMarkerBackgroundForLine(kind: CodeLineKind) = when (k
     CodeLineKind.DIFF_REMOVED -> diffRemovedMarkerBackground
     CodeLineKind.DIFF_META_HEADER -> diffMetaMarkerBackground
     CodeLineKind.DIFF_META_HUNK -> diffHunkMarkerBackground
-    else -> androidx.compose.ui.graphics.Color.Transparent
+    else -> Color.Transparent
 }
 
 private fun CodeColors.diffMarkerColorForLine(kind: CodeLineKind) = when (kind) {

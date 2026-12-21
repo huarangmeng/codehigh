@@ -9,7 +9,7 @@ class CodeEditorMetricsTest {
 
     @Test
     fun should_mapLinesAndVisibleRange_when_softWrapDisabled() {
-        val metrics = EditorLayoutMetrics(
+        val metrics = CodeLineMetrics(
             document = CodeDocument("a\nb\nc"),
             softWrap = false,
             wrapWidthPx = 200f,
@@ -30,7 +30,7 @@ class CodeEditorMetricsTest {
 
     @Test
     fun should_refineHeightAndPrefix_when_measuredHeightUpdated() {
-        val metrics = EditorLayoutMetrics(
+        val metrics = CodeLineMetrics(
             document = CodeDocument("a\nb\nc"),
             softWrap = false,
             wrapWidthPx = 200f,
@@ -49,7 +49,7 @@ class CodeEditorMetricsTest {
 
     @Test
     fun should_estimateWrappedHeight_when_softWrapEnabled() {
-        val metrics = EditorLayoutMetrics(
+        val metrics = CodeLineMetrics(
             document = CodeDocument("0123456789012345678901234"),
             softWrap = true,
             wrapWidthPx = 40f,
@@ -65,7 +65,7 @@ class CodeEditorMetricsTest {
 
     @Test
     fun should_applyBatchHeightsAndRebuildPrefixes_when_multipleLinesMeasured() {
-        val metrics = EditorLayoutMetrics(
+        val metrics = CodeLineMetrics(
             document = CodeDocument("a\nb\nc"),
             softWrap = false,
             wrapWidthPx = 200f,
