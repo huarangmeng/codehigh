@@ -54,7 +54,7 @@ internal fun EditorCategory() {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
-            Text("可编辑代码编辑器", style = MaterialTheme.typography.titleLarge)
+            Text("代码编辑器（默认纯展示）", style = MaterialTheme.typography.titleLarge)
         }
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -184,7 +184,7 @@ internal fun EditorCategory() {
             }
         }
         item {
-            Text("视口渲染（仅布局可见行），支持软换行与基础编辑命令", style = MaterialTheme.typography.titleMedium)
+            Text("视口渲染（仅布局可见行），支持纯展示、只读与编辑模式", style = MaterialTheme.typography.titleMedium)
         }
         item {
             CodeEditor(

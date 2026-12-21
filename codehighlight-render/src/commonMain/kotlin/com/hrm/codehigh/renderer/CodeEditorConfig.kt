@@ -31,8 +31,8 @@ enum class CodeEditorMode {
  * @param showLineNumbers Whether to render the line number gutter.
  * @param softWrap Whether long lines wrap to the viewport width. When false the editor scrolls
  *   horizontally.
- * @param mode Interaction level. [CodeEditorMode.DISPLAY] hides focus and selection,
- *   [CodeEditorMode.READ_ONLY] keeps navigation and copying without edits, and
+ * @param mode Interaction level. Defaults to [CodeEditorMode.DISPLAY], which hides focus and
+ *   selection. [CodeEditorMode.READ_ONLY] keeps navigation and copying without edits, and
  *   [CodeEditorMode.EDITABLE] allows edits.
  * @param indentSize Number of spaces inserted per indentation level when [useTabs] is false.
  * @param useTabs Insert tab characters instead of spaces for indentation commands.
@@ -45,7 +45,7 @@ enum class CodeEditorMode {
 data class CodeEditorConfig(
     val showLineNumbers: Boolean = true,
     val softWrap: Boolean = false,
-    val mode: CodeEditorMode = CodeEditorMode.EDITABLE,
+    val mode: CodeEditorMode = CodeEditorMode.DISPLAY,
     val indentSize: Int = 4,
     val useTabs: Boolean = false,
     val autoIndent: Boolean = true,

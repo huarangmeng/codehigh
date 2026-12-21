@@ -11,7 +11,7 @@ class CodeEditorStateTest {
 
     @Test
     fun should_insertReplaceAndDelete_when_commandsInvoked() {
-        val state = CodeEditorState("hello", "kotlin")
+        val state = editableState("hello", "kotlin")
         state.setSelection(TextRange(5))
         state.insertTypedText("!")
         assertEquals("hello!", state.text)
@@ -35,7 +35,7 @@ class CodeEditorStateTest {
 
     @Test
     fun should_undoAndRedo_when_editsRecorded() {
-        val state = CodeEditorState("", "kotlin")
+        val state = editableState("", "kotlin")
         state.insertText("a")
         state.insertText("b")
         state.insertText("c")
@@ -57,7 +57,7 @@ class CodeEditorStateTest {
 
     @Test
     fun should_mergeConsecutiveTypedCharacters_when_undoing() {
-        val state = CodeEditorState("", "kotlin")
+        val state = editableState("", "kotlin")
         state.insertTypedText("a")
         state.insertTypedText("b")
         state.insertTypedText("c")
@@ -71,7 +71,7 @@ class CodeEditorStateTest {
 
     @Test
     fun should_autoCloseAndSkipBrackets_when_typing() {
-        val state = CodeEditorState("", "kotlin")
+        val state = editableState("", "kotlin")
         state.insertTypedText("(")
         assertEquals("()", state.text)
         assertEquals(1, state.cursorOffset)
@@ -88,7 +88,7 @@ class CodeEditorStateTest {
 
     @Test
     fun should_autoIndent_when_typingNewline() {
-        val state = CodeEditorState("fun main() {", "kotlin")
+        val state = editableState("fun main() {", "kotlin")
         state.moveCaretTo(state.text.length)
         state.newLine()
         assertEquals("fun main() {\n    ", state.text)
@@ -102,7 +102,7 @@ class CodeEditorStateTest {
 
     @Test
     fun should_indentAndOutdentSelectedLines_when_commandsInvoked() {
-        val state = CodeEditorState("a\nb\nc", "kotlin")
+        val state = editableState("a\nb\nc", "kotlin")
         state.setSelection(TextRange(0, state.text.length))
         state.indent()
         assertEquals("    a\n    b\n    c", state.text)
@@ -112,7 +112,7 @@ class CodeEditorStateTest {
 
     @Test
     fun should_removeOneIndentLevel_when_outdenting() {
-        val state = CodeEditorState("        a\n    b", "kotlin")
+        val state = editableState("        a\n    b", "kotlin")
         state.setSelection(TextRange(0, state.text.length))
         state.outdent()
         assertEquals("    a\nb", state.text)
@@ -184,6 +184,14 @@ class CodeEditorStateTest {
     }
 
     @Test
+    fun should_defaultToDisplayMode_whenConfigNotSpecified() {
+        val state = CodeEditorState("abc", "kotlin")
+        assertEquals(CodeEditorMode.DISPLAY, state.config.mode)
+        assertFalse(state.applyChange(TextChange(0, 0, "x")))
+        assertEquals("abc", state.text)
+    }
+
+    @Test
     fun should_blockEdits_whenModeIsDisplay() {
         val state = CodeEditorState(
             initialCode = "val a = 1",
@@ -226,7 +234,7 @@ class CodeEditorStateTest {
 
     @Test
     fun should_clearHistory_when_setTextCalled() {
-        val state = CodeEditorState("abc", "kotlin")
+        val state = editableState("abc", "kotlin")
         state.moveCaretTo(3)
         state.insertTypedText("d")
         assertTrue(state.canUndo)
@@ -252,7 +260,7 @@ class CodeEditorStateTest {
 
     @Test
     fun should_deleteWholeSurrogatePair_when_deletingBackward() {
-        val state = CodeEditorState("a😀b", "kotlin")
+        val state = editableState("a😀b", "kotlin")
         state.moveCaretTo(3)
         state.deleteBackward()
         assertEquals("ab", state.text)
@@ -301,7 +309,7 @@ class CodeEditorStateTest {
 
     @Test
     fun should_refreshSearchMatches_when_textEdited() {
-        val state = CodeEditorState("one two one", "kotlin")
+        val state = editableState("one two one", "kotlin")
         state.setSearch("one")
         assertEquals(listOf(TextRange(0, 3), TextRange(8, 11)), state.searchMatches)
         state.moveCaretTo(0)
@@ -313,7 +321,7 @@ class CodeEditorStateTest {
 
     @Test
     fun should_remapDecorations_when_documentChanges() {
-        val state = CodeEditorState("abcdef", "kotlin")
+        val state = editableState("abcdef", "kotlin")
         state.setDecorations(
             listOf(CodeDecoration(TextRange(2, 4), CodeDecorationKind.DIAGNOSTIC_ERROR))
         )
@@ -334,7 +342,7 @@ class CodeEditorStateTest {
 
     @Test
     fun should_sortAndDropInvalidDecorations_when_setDecorationsCalled() {
-        val state = CodeEditorState("abcdef", "kotlin")
+        val state = editableState("abcdef", "kotlin")
         state.setDecorations(
             listOf(
                 CodeDecoration(TextRange(4, 6), CodeDecorationKind.MARKER),
@@ -367,7 +375,7 @@ class CodeEditorStateTest {
 
     @Test
     fun should_applyChangeWithMappedSelection_when_rangeIsValid() {
-        val state = CodeEditorState("val answer = 41", "kotlin")
+        val state = editableState("val answer = 41", "kotlin")
         state.setSelection(TextRange(13))
         assertTrue(state.applyChange(TextChange(13, 2, "42")))
         assertEquals("val answer = 42", state.text)
@@ -392,7 +400,7 @@ class CodeEditorStateTest {
 
     @Test
     fun should_keepApplyChangeAsSeparateUndoStep_when_typingFollows() {
-        val state = CodeEditorState("", "kotlin")
+        val state = editableState("", "kotlin")
         assertTrue(state.applyChange(TextChange(0, 0, "abc")))
         state.insertTypedText("d")
         assertEquals("abcd", state.text)
@@ -402,7 +410,7 @@ class CodeEditorStateTest {
 
     @Test
     fun should_rejectInvalidOrBlockedChanges_when_applyChangeCalled() {
-        val state = CodeEditorState("abc", "kotlin")
+        val state = editableState("abc", "kotlin")
         assertFalse(state.applyChange(TextChange(2, 2, "x")))
         assertFalse(state.applyChange(TextChange(-1, 0, "x")))
         assertFalse(state.applyChange(TextChange(0, 0, "")))
@@ -420,7 +428,7 @@ class CodeEditorStateTest {
 
     @Test
     fun should_emitStructuredChanges_when_editsUndoRedoAndReplace() {
-        val state = CodeEditorState("", "kotlin")
+        val state = editableState("", "kotlin")
         val events = mutableListOf<CodeEditorChange>()
         state.addChangeListener { events += it }
 
@@ -459,4 +467,11 @@ class CodeEditorStateTest {
         assertEquals("reset", events[4].document.text)
         assertEquals(TextRange.Zero, events[4].selection)
     }
+
+    private fun editableState(initialCode: String, language: String = "kotlin") =
+        CodeEditorState(
+            initialCode = initialCode,
+            language = language,
+            initialConfig = CodeEditorConfig(mode = CodeEditorMode.EDITABLE),
+        )
 }

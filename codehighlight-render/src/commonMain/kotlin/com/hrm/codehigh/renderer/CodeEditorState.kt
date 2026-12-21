@@ -51,7 +51,11 @@ data class CodeEditorChange(
  * input proxy, hardware key events or host code.
  *
  * ```kotlin
- * val state = rememberCodeEditorState(initialCode = "fun main() {}", language = "kotlin")
+ * val state = rememberCodeEditorState(
+ *     initialCode = "fun main() {}",
+ *     language = "kotlin",
+ *     config = CodeEditorConfig(mode = CodeEditorMode.EDITABLE),
+ * )
  * CodeEditor(state = state, modifier = Modifier.fillMaxWidth())
  * ```
  */
@@ -865,7 +869,12 @@ class CodeEditorState(
     }
 }
 
-/** Creates and remembers a [CodeEditorState] for a [CodeEditor]. */
+/**
+ * Creates and remembers a [CodeEditorState] for a [CodeEditor].
+ *
+ * The editor defaults to [CodeEditorMode.DISPLAY]; pass [CodeEditorConfig.mode] explicitly to
+ * enable read-only interaction or editing.
+ */
 @Composable
 fun rememberCodeEditorState(
     initialCode: String = "",

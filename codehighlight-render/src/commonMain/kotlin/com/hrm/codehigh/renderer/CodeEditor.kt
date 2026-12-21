@@ -87,6 +87,7 @@ import kotlin.math.roundToInt
  * val state = rememberCodeEditorState(
  *     initialCode = "fun main() {}",
  *     language = "kotlin",
+ *     config = CodeEditorConfig(mode = CodeEditorMode.EDITABLE),
  * )
  * CodeEditor(
  *     state = state,

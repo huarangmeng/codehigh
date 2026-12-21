@@ -231,11 +231,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.ui.unit.dp
 import com.hrm.codehigh.document.TextChange
 import com.hrm.codehigh.renderer.CodeEditor
+import com.hrm.codehigh.renderer.CodeEditorConfig
+import com.hrm.codehigh.renderer.CodeEditorMode
 import com.hrm.codehigh.renderer.rememberCodeEditorState
 
 @Composable
 fun EditableCode() {
-    val state = rememberCodeEditorState(initialCode = code, language = "kotlin")
+    val state = rememberCodeEditorState(
+        initialCode = code,
+        language = "kotlin",
+        config = CodeEditorConfig(mode = CodeEditorMode.EDITABLE),
+    )
     CodeEditor(
         state = state,
         modifier = Modifier.fillMaxWidth().height(320.dp),
@@ -258,7 +264,7 @@ fun EditableCode() {
 
 `state.applyChange(change)` applies a `TextChange` as a single undoable edit and returns whether it was accepted. `onChange` reports every committed change, including `applyChange`, undo, redo and `setText`, with the exact edit, resulting document, selection and origin.
 
-`CodeEditorMode.DISPLAY` renders a non-focusable, non-selectable view without a caret; `CodeEditorMode.READ_ONLY` keeps focus, caret, selection, copying and keyboard navigation; `CodeEditorMode.EDITABLE` enables edits. Changing `state.config.mode` preserves the document, selection and undo history, so the editor can move from display to editable without reloading.
+`CodeEditorMode.DISPLAY` is the default when no mode is specified: it renders a non-focusable, non-selectable view without a caret. `CodeEditorMode.READ_ONLY` keeps focus, caret, selection, copying and keyboard navigation; `CodeEditorMode.EDITABLE` enables edits. Changing `state.config.mode` preserves the document, selection and undo history, so the editor can move from display to editable without reloading.
 
 The parser module also exposes `CodeDocument`, `TextChange` and `CodeHighlightSession` for arbitrary-edit incremental highlighting without Compose. Editor APIs are under active development; mobile IME and soft-keyboard edge cases remain part of Phase 1 follow-up work.
 

@@ -129,7 +129,11 @@ class CodeEditorDesktopTest {
     fun should_insertTextAndHandleEditorKeys_when_inputProxyFocused() = runSkikoComposeUiTest(
         size = Size(512f, 256f),
     ) {
-        val state = CodeEditorState("", "kotlin")
+        val state = CodeEditorState(
+            initialCode = "",
+            language = "kotlin",
+            initialConfig = CodeEditorConfig(mode = CodeEditorMode.EDITABLE),
+        )
         setContent {
             CodeEditor(
                 state = state,
@@ -163,7 +167,11 @@ class CodeEditorDesktopTest {
     fun should_emitStructuredChangeEvents_when_editorAndStateEdit() = runSkikoComposeUiTest(
         size = Size(512f, 256f),
     ) {
-        val state = CodeEditorState("", "kotlin")
+        val state = CodeEditorState(
+            initialCode = "",
+            language = "kotlin",
+            initialConfig = CodeEditorConfig(mode = CodeEditorMode.EDITABLE),
+        )
         val events = mutableListOf<CodeEditorChange>()
         setContent {
             CodeEditor(

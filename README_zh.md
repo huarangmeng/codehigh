@@ -231,11 +231,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.ui.unit.dp
 import com.hrm.codehigh.document.TextChange
 import com.hrm.codehigh.renderer.CodeEditor
+import com.hrm.codehigh.renderer.CodeEditorConfig
+import com.hrm.codehigh.renderer.CodeEditorMode
 import com.hrm.codehigh.renderer.rememberCodeEditorState
 
 @Composable
 fun EditableCode() {
-    val state = rememberCodeEditorState(initialCode = code, language = "kotlin")
+    val state = rememberCodeEditorState(
+        initialCode = code,
+        language = "kotlin",
+        config = CodeEditorConfig(mode = CodeEditorMode.EDITABLE),
+    )
     CodeEditor(
         state = state,
         modifier = Modifier.fillMaxWidth().height(320.dp),
@@ -258,7 +264,7 @@ fun EditableCode() {
 
 `state.applyChange(change)` 将 `TextChange` 作为单次可撤销编辑应用，并返回是否被接受。`onChange` 会在每次提交的文本变更后回调，包括 `applyChange`、撤销、重做与 `setText`，提供精确变更、结果文档、选区与来源。
 
-`CodeEditorMode.DISPLAY` 表示不可聚焦、不可选择的纯展示视图，不显示光标；`CodeEditorMode.READ_ONLY` 保留焦点、光标、选择、复制与键盘导航，但禁止修改；`CodeEditorMode.EDITABLE` 允许完整编辑。切换 `state.config.mode` 会保留文档、选区和撤销历史，因此可以从纯展示直接过渡到可编辑。
+未指定模式时默认使用 `CodeEditorMode.DISPLAY`，表示不可聚焦、不可选择的纯展示视图，不显示光标；`CodeEditorMode.READ_ONLY` 保留焦点、光标、选择、复制与键盘导航，但禁止修改；`CodeEditorMode.EDITABLE` 允许完整编辑。切换 `state.config.mode` 会保留文档、选区和撤销历史，因此可以从纯展示直接过渡到可编辑。
 
 parser 模块同时公开 `CodeDocument`、`TextChange` 与 `CodeHighlightSession`，可供无 Compose 依赖的任意编辑增量高亮使用。编辑能力仍在持续完善中，移动端 IME 与软键盘边界情况属于后续 Phase 1 工作。
 
